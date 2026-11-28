@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0-beta.32 - 2026-11-28
+
+### Fixed
+
+- Recover an Electron renderer that remains unresponsive for five seconds by reloading only the web UI and rehydrating it from the still-running backend. Short stalls recover without a reload, and renderer recovery remains bounded to prevent reload loops.
+- Hide the main window synchronously when close-to-tray is enabled, then persist its bounds. The native close action no longer leaves an acrylic shell visible while asynchronous persistence starts, and close-to-tray transitions now leave a diagnostic record.
+
+### Changed
+
+- Drop transient reasoning, command-output, and file-change deltas before orchestration resolves or hydrates the thread. Provider-native sessions keep the complete tool interaction and the durable terminal receipt remains visible, without querying SQLite once per output chunk.
+- Bound OpenCode tool lifecycle persistence to start, the pending-to-running transition, and completion. Repeated running-state refreshes and transient tool-output chunks are no longer written to the event store or native provider logs.
+
 ## 2.0.0-beta.31 - 2026-11-28
 
 ### Changed
