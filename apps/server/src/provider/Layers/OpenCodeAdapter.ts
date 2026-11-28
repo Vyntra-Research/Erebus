@@ -565,6 +565,25 @@ function toolStateCreatedAt(part: Extract<Part, { type: "tool" }>): string | und
   }
 }
 
+function toolLifecycleEventType(
+  previousPart: Part | undefined,
+  part: Extract<Part, { type: "tool" }>,
+): "item.started" | "item.updated" | "item.completed" | undefined {
+  const previous = previousPart?.type === "tool" ? previousPart : undefined;
+  const status = part.state.status;
+  if (status === "completed" || status === "error") {
+    return previous?.state.status === "completed" || previous?.state.status === "error"
+      ? undefined
+      : "item.completed";
+  }
+  if (!previous) {
+    return "item.started";
+  }
+  // Preserve one useful transition from queued to actively running, but do
+  // not turn every running-state refresh into another durable activity.
+  return previous.state.status === "pending" && status === "running" ? "item.updated" : undefined;
+}
+
 function sessionErrorMessage(error: unknown): string {
   if (!error || typeof error !== "object") {
     return "OpenCode session failed.";
@@ -1041,6 +1060,7 @@ export function makeOpenCodeAdapter(
 
         case "message.part.updated": {
           const part = event.properties.part;
+          const previousPart = context.partById.get(part.id);
           context.partById.set(part.id, part);
           const messageRole = messageRoleForPart(context, part);
 
@@ -1049,6 +1069,10 @@ export function makeOpenCodeAdapter(
           }
 
           if (part.type === "tool") {
+            const lifecycleEventType = toolLifecycleEventType(previousPart, part);
+            if (lifecycleEventType === undefined) {
+              break;
+            }
             const itemType = toToolLifecycleItemType(part.tool);
             const title =
               part.state.status === "running" ? (part.state.title ?? part.tool) : part.tool;
@@ -1075,12 +1099,7 @@ export function makeOpenCodeAdapter(
                 createdAt: toolStateCreatedAt(part),
                 raw: event,
               })),
-              type:
-                part.state.status === "pending"
-                  ? "item.started"
-                  : part.state.status === "completed" || part.state.status === "error"
-                    ? "item.completed"
-                    : "item.updated",
+              type: lifecycleEventType,
               payload,
             };
             appendTurnItem(context, turnId, part);

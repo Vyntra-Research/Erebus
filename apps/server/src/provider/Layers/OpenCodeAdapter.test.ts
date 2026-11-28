@@ -1240,6 +1240,100 @@ it.layer(OpenCodeAdapterTestLayer)("OpenCodeAdapterLive", (it) => {
     }),
   );
 
+  it.effect("emits bounded lifecycle events for repeated running tool updates", () =>
+    Effect.gen(function* () {
+      const adapter = yield* OpenCodeAdapter;
+      const threadId = asThreadId("thread-opencode-tool-lifecycle");
+      const sessionID = "http://127.0.0.1:9999/session";
+      const part = {
+        id: "part-tool-1",
+        sessionID,
+        messageID: "msg-tool-1",
+        type: "tool" as const,
+        callID: "call-tool-1",
+        tool: "bash",
+      };
+      runtimeMock.state.subscribedEvents = [
+        {
+          type: "message.part.updated",
+          properties: { sessionID, part: { ...part, state: { status: "pending", input: {} } } },
+        },
+        {
+          type: "message.part.updated",
+          properties: {
+            sessionID,
+            part: {
+              ...part,
+              state: { status: "running", input: {}, title: "Run command", time: { start: 1 } },
+            },
+          },
+        },
+        {
+          type: "message.part.updated",
+          properties: {
+            sessionID,
+            part: {
+              ...part,
+              state: { status: "running", input: {}, title: "Still running", time: { start: 1 } },
+            },
+          },
+        },
+        {
+          type: "message.part.updated",
+          properties: {
+            sessionID,
+            part: {
+              ...part,
+              state: {
+                status: "completed",
+                input: {},
+                output: "done",
+                time: { start: 1, end: 2 },
+              },
+            },
+          },
+        },
+      ];
+      const eventsFiber = yield* adapter.streamEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.threadId === threadId &&
+            (event.type === "item.started" ||
+              event.type === "item.updated" ||
+              event.type === "item.completed"),
+        ),
+        Stream.take(3),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+
+      yield* adapter.startSession({
+        provider: ProviderDriverKind.make("opencode"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+
+      const events = Array.from(yield* Fiber.join(eventsFiber).pipe(Effect.timeout("1 second")));
+      NodeAssert.deepEqual(
+        events.map((event) => {
+          switch (event.type) {
+            case "item.started":
+            case "item.updated":
+            case "item.completed":
+              return { type: event.type, status: event.payload.status };
+            default:
+              return { type: event.type, status: undefined };
+          }
+        }),
+        [
+          { type: "item.started", status: "inProgress" },
+          { type: "item.updated", status: "inProgress" },
+          { type: "item.completed", status: "completed" },
+        ],
+      );
+    }),
+  );
+
   it.effect("steers a running turn instead of opening a new one on mid-turn sendTurn", () =>
     Effect.gen(function* () {
       const adapter = yield* OpenCodeAdapter;

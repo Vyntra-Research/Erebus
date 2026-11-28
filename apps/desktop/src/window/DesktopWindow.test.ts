@@ -1161,6 +1161,42 @@ describe("DesktopWindow", () => {
     }),
   );
 
+  it.effect(
+    "recovers a persistently unresponsive renderer without reloading a transient stall",
+    () =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = makeTestLayer({
+          window: fakeWindow.window,
+          createCount,
+          mainWindow,
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+
+          const unresponsive = fakeWindow.webContentsListeners.get("unresponsive");
+          const responsive = fakeWindow.webContentsListeners.get("responsive");
+          if (!unresponsive || !responsive) {
+            return yield* Effect.die("renderer responsiveness listeners were not registered");
+          }
+
+          unresponsive();
+          yield* TestClock.adjust(4_999);
+          responsive();
+          yield* TestClock.adjust(1);
+          assert.equal(fakeWindow.loadURL.mock.calls.length, 1);
+
+          unresponsive();
+          yield* TestClock.adjust(5_000);
+          assert.equal(fakeWindow.loadURL.mock.calls.length, 2);
+        }).pipe(Effect.provide(layer));
+      }),
+  );
+
   it("retries only transient failures for the development renderer", () => {
     assert.isTrue(
       DesktopWindow.isRetryableDevelopmentRendererLoadFailure({
