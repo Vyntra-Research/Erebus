@@ -41,6 +41,7 @@ const DEVELOPMENT_LOAD_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000] as const;
 // short delay, at most MAX_ATTEMPTS times per rolling WINDOW so a renderer
 // that dies on boot cannot reload-loop forever.
 const RENDERER_RECOVERY_RELOAD_DELAY_MS = 500;
+const RENDERER_UNRESPONSIVE_RECOVERY_DELAY_MS = 5_000;
 const RENDERER_RECOVERY_MAX_ATTEMPTS = 3;
 const RENDERER_RECOVERY_WINDOW_MS = 60_000;
 const DEVELOPMENT_RETRYABLE_LOAD_ERROR_CODES = new Set([
@@ -722,12 +723,14 @@ export const make = Effect.gen(function* () {
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
     window.on("close", (event) => {
-      runFork(flushBoundsPersist);
       if (!closeToTrayEnabled) {
+        runFork(flushBoundsPersist);
         return;
       }
       event.preventDefault();
       window.hide();
+      runFork(flushBoundsPersist);
+      runFork(logWindowInfo("main window hidden to tray"));
     });
 
     if (environment.platform === "darwin") {
@@ -741,6 +744,7 @@ export const make = Effect.gen(function* () {
 
     let developmentLoadRetryIndex = 0;
     let developmentLoadRetryFiber: Fiber.Fiber<void, never> | undefined;
+    let rendererUnresponsiveRecoveryFiber: Fiber.Fiber<void, never> | undefined;
     let rendererRecoveryTimestamps: number[] = [];
     const clearDevelopmentLoadRetry = () => {
       if (developmentLoadRetryFiber === undefined) {
@@ -755,6 +759,28 @@ export const make = Effect.gen(function* () {
         return;
       }
       void window.loadURL(applicationUrl).catch(() => undefined);
+    };
+    const reserveRendererRecovery = Effect.fn("desktop.window.reserveRendererRecovery")(
+      function* () {
+        const now = yield* Clock.currentTimeMillis;
+        rendererRecoveryTimestamps = rendererRecoveryTimestamps.filter(
+          (timestamp) => now - timestamp < RENDERER_RECOVERY_WINDOW_MS,
+        );
+        if (rendererRecoveryTimestamps.length >= RENDERER_RECOVERY_MAX_ATTEMPTS) {
+          return false;
+        }
+        rendererRecoveryTimestamps.push(now);
+        return true;
+      },
+    );
+    const clearRendererUnresponsiveRecovery = () => {
+      if (rendererUnresponsiveRecoveryFiber === undefined) {
+        return false;
+      }
+      const recoveryFiber = rendererUnresponsiveRecoveryFiber;
+      rendererUnresponsiveRecoveryFiber = undefined;
+      runFork(Fiber.interrupt(recoveryFiber));
+      return true;
     };
     const scheduleDevelopmentLoadRetry = () => {
       if (developmentLoadRetryFiber !== undefined || window.isDestroyed()) {
@@ -792,9 +818,45 @@ export const make = Effect.gen(function* () {
       ) {
         return;
       }
+      clearRendererUnresponsiveRecovery();
       clearDevelopmentLoadRetry();
       developmentLoadRetryIndex = 0;
       window.setTitle(environment.displayName);
+    });
+    window.webContents.on("unresponsive", () => {
+      if (rendererUnresponsiveRecoveryFiber !== undefined || window.isDestroyed()) {
+        return;
+      }
+      runFork(
+        logWindowWarning("main window renderer unresponsive", {
+          recoveryInMs: RENDERER_UNRESPONSIVE_RECOVERY_DELAY_MS,
+        }),
+      );
+      rendererUnresponsiveRecoveryFiber = runFork(
+        Effect.sleep(RENDERER_UNRESPONSIVE_RECOVERY_DELAY_MS).pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              rendererUnresponsiveRecoveryFiber = undefined;
+              if (window.isDestroyed()) {
+                return;
+              }
+              const shouldRecover = yield* reserveRendererRecovery();
+              yield* logWindowWarning("main window renderer remained unresponsive", {
+                recovering: shouldRecover,
+              });
+              if (shouldRecover) {
+                loadApplication();
+              }
+            }),
+          ),
+        ),
+      );
+    });
+    window.webContents.on("responsive", () => {
+      if (!clearRendererUnresponsiveRecovery()) {
+        return;
+      }
+      runFork(logWindowInfo("main window renderer responsive again"));
     });
     window.webContents.on(
       "did-fail-load",
@@ -823,6 +885,7 @@ export const make = Effect.gen(function* () {
       },
     );
     window.webContents.on("render-process-gone", (_event, details) => {
+      clearRendererUnresponsiveRecovery();
       const recoverable =
         details.reason === "crashed" ||
         details.reason === "oom" ||
@@ -835,14 +898,8 @@ export const make = Effect.gen(function* () {
       // that dies immediately on boot cannot reload-loop forever.
       runFork(
         Effect.gen(function* () {
-          const now = yield* Clock.currentTimeMillis;
-          rendererRecoveryTimestamps = rendererRecoveryTimestamps.filter(
-            (timestamp) => now - timestamp < RENDERER_RECOVERY_WINDOW_MS,
-          );
           const shouldRecover =
-            recoverable &&
-            !window.isDestroyed() &&
-            rendererRecoveryTimestamps.length < RENDERER_RECOVERY_MAX_ATTEMPTS;
+            recoverable && !window.isDestroyed() ? yield* reserveRendererRecovery() : false;
           yield* logWindowWarning("main window render process gone", {
             reason: details.reason,
             exitCode: details.exitCode,
@@ -851,7 +908,6 @@ export const make = Effect.gen(function* () {
           if (!shouldRecover) {
             return;
           }
-          rendererRecoveryTimestamps.push(now);
           yield* Effect.sleep(RENDERER_RECOVERY_RELOAD_DELAY_MS);
           if (!window.isDestroyed()) {
             loadApplication();
@@ -894,6 +950,7 @@ export const make = Effect.gen(function* () {
 
     window.on("closed", () => {
       clearDevelopmentLoadRetry();
+      clearRendererUnresponsiveRecovery();
       clearBoundsPersist();
       void runPromise(electronWindow.clearMain(Option.some(window)));
     });

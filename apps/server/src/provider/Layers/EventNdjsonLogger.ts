@@ -45,6 +45,10 @@ const transientCanonicalEventTypes = new Set([
   "tool.progress",
   "turn.proposed.delta",
 ]);
+const transientNativeEventMethods = new Set([
+  "item/commandExecution/outputDelta",
+  "item/fileChange/outputDelta",
+]);
 
 export type EventNdjsonStream = "native" | "canonical" | "orchestration";
 
@@ -178,10 +182,40 @@ function providerLogPath(directory: string, prefix: string, threadSegment: strin
 }
 
 function shouldPersist(stream: EventNdjsonStream, event: unknown): boolean {
-  if (stream !== "canonical" || typeof event !== "object" || event === null) {
+  if (typeof event !== "object" || event === null) {
     return true;
   }
   try {
+    if (stream === "native") {
+      const method = Reflect.get(event, "method");
+      if (typeof method === "string" && transientNativeEventMethods.has(method)) {
+        return false;
+      }
+      const nestedEvent = Reflect.get(event, "event");
+      if (typeof nestedEvent !== "object" || nestedEvent === null) {
+        return true;
+      }
+      if (Reflect.get(nestedEvent, "type") !== "message.part.updated") {
+        return true;
+      }
+      const properties = Reflect.get(nestedEvent, "properties");
+      const part =
+        typeof properties === "object" && properties !== null
+          ? Reflect.get(properties, "part")
+          : undefined;
+      const state =
+        typeof part === "object" && part !== null && Reflect.get(part, "type") === "tool"
+          ? Reflect.get(part, "state")
+          : undefined;
+      return !(
+        typeof state === "object" &&
+        state !== null &&
+        Reflect.get(state, "status") === "running"
+      );
+    }
+    if (stream !== "canonical") {
+      return true;
+    }
     const type = Reflect.get(event, "type");
     return typeof type !== "string" || !transientCanonicalEventTypes.has(type);
   } catch {

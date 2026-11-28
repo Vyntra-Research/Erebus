@@ -1589,8 +1589,17 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const processRuntimeEvent = (event: ProviderRuntimeEvent) =>
-    Effect.gen(function* () {
+  const processRuntimeEvent = (event: ProviderRuntimeEvent) => {
+    // Only assistant text deltas change orchestration state. Reasoning, command,
+    // and file-change output remain available in the provider's native session,
+    // while their terminal item carries the durable receipt. Dropping those
+    // transient chunks here avoids resolving and hydrating the thread once per
+    // output line only to produce no command or activity.
+    if (event.type === "content.delta" && event.payload.streamKind !== "assistant_text") {
+      return Effect.void;
+    }
+
+    return Effect.gen(function* () {
       const thread = yield* resolveThreadShell(event.threadId);
       if (!thread) return;
 
@@ -2153,6 +2162,7 @@ const make = Effect.gen(function* () {
         ),
       ).pipe(Effect.asVoid);
     });
+  };
 
   const processDomainEvent = (_event: TurnStartRequestedDomainEvent) => Effect.void;
 
