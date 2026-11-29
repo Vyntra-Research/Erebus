@@ -331,6 +331,7 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
     group.memberProjects.every(
       (member) =>
         member.environmentId === primaryEnvironmentId &&
+        member.workspaceRoot !== null &&
         canPickExternalProjectFavicon(member.workspaceRoot, navigator.platform),
     )
       ? window.desktopBridge?.pickProjectFavicon
@@ -692,7 +693,9 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
               : `Remove project "${targetLabel}"?`,
             ...(singleMember
               ? [
-                  `Path: ${singleMember.workspaceRoot}`,
+                  ...(singleMember.workspaceRoot === null
+                    ? []
+                    : [`Path: ${singleMember.workspaceRoot}`]),
                   ...(singleMember.environmentLabel
                     ? [`Environment: ${singleMember.environmentLabel}`]
                     : []),
@@ -762,6 +765,48 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
       deriveProjectGroupingOverrideKey(selectedCheckout)
     ] ?? "inherit";
   const selectedCheckoutLabel = selectedCheckout.environmentLabel ?? "This machine";
+  const changeSelectedWorkspace = useCallback(
+    async (action: "pick" | "unlink") => {
+      if (selectedCheckout.environmentId !== primaryEnvironmentId) {
+        toastManager.add({
+          type: "warning",
+          title: "Open this environment to change its local folder",
+          description: "Local folder links belong to the machine that runs the environment.",
+        });
+        return;
+      }
+      let workspaceRoot: string | null = null;
+      if (action === "pick") {
+        const api = readLocalApi();
+        if (!api) return;
+        workspaceRoot = await api.dialogs.pickFolder(
+          selectedCheckout.workspaceRoot === null
+            ? undefined
+            : { initialPath: selectedCheckout.workspaceRoot },
+        );
+        if (workspaceRoot === null) return;
+      }
+      const result = mapAtomCommandResult(
+        await updateProject({
+          environmentId: selectedCheckout.environmentId,
+          input: { projectId: selectedCheckout.id, workspaceRoot },
+        }),
+        () => undefined,
+      );
+      reportFailure(
+        action === "pick" ? "Failed to link local folder" : "Failed to unlink local folder",
+        result,
+      );
+    },
+    [
+      primaryEnvironmentId,
+      reportFailure,
+      selectedCheckout.environmentId,
+      selectedCheckout.id,
+      selectedCheckout.workspaceRoot,
+      updateProject,
+    ],
+  );
 
   return (
     <>
@@ -815,7 +860,7 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
                   variant="outline"
                   type="button"
                   aria-label="Choose a project icon file"
-                  disabled={isSavingFavicon}
+                  disabled={isSavingFavicon || representative.workspaceRoot === null}
                   onClick={() => setFaviconPickerOpen(true)}
                 >
                   Choose file
@@ -925,13 +970,13 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
         </SettingsSection>
 
         <SettingsSection
-          title="Checkout"
+          title="Local workspace"
           headerAction={
             <Select
               value={selectedCheckout.physicalProjectKey}
               onValueChange={(value) => setSelectedCheckoutKey(String(value))}
             >
-              <SelectTrigger className="max-w-64" aria-label="Selected checkout">
+              <SelectTrigger className="max-w-64" aria-label="Selected environment">
                 <SelectValue>{selectedCheckoutLabel}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -941,7 +986,8 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
                     hideIndicator
                     value={member.physicalProjectKey}
                   >
-                    {member.environmentLabel ?? "This machine"} · {member.workspaceRoot}
+                    {member.environmentLabel ?? "This machine"} ·{" "}
+                    {member.workspaceRoot ?? "No local folder"}
                   </SelectItem>
                 ))}
               </SelectPopup>
@@ -950,28 +996,34 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
         >
           <div className="px-3 py-2 sm:px-4">
             <div className="flex min-w-0 items-center rounded-lg bg-muted/30 p-1 text-base text-muted-foreground sm:text-sm">
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <button
-                      aria-label="Copy checkout path"
-                      className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                      type="button"
-                      onClick={() =>
-                        copyPathToClipboard(selectedCheckout.workspaceRoot, {
-                          path: selectedCheckout.workspaceRoot,
-                        })
-                      }
-                    >
-                      <code className="min-w-0 flex-1 truncate font-mono">
-                        {selectedCheckout.workspaceRoot}
-                      </code>
-                      <CopyIcon className="size-4 shrink-0 opacity-60 group-hover:opacity-100" />
-                    </button>
-                  }
-                />
-                <TooltipPopup side="top">Copy path</TooltipPopup>
-              </Tooltip>
+              {selectedCheckout.workspaceRoot === null ? (
+                <span className="min-w-0 flex-1 px-2 py-1">
+                  No local folder linked. Threads use an Erebus-managed workspace on this machine.
+                </span>
+              ) : (
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <button
+                        aria-label="Copy local folder path"
+                        className="group flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                        type="button"
+                        onClick={() =>
+                          copyPathToClipboard(selectedCheckout.workspaceRoot!, {
+                            path: selectedCheckout.workspaceRoot!,
+                          })
+                        }
+                      >
+                        <code className="min-w-0 flex-1 truncate font-mono">
+                          {selectedCheckout.workspaceRoot}
+                        </code>
+                        <CopyIcon className="size-4 shrink-0 opacity-60 group-hover:opacity-100" />
+                      </button>
+                    }
+                  />
+                  <TooltipPopup side="top">Copy path</TooltipPopup>
+                </Tooltip>
+              )}
               <div className="shrink-0 border-l border-border/60 px-2 tabular-nums">
                 {selectedCheckoutThreadCount === 1
                   ? "1 thread"
@@ -980,8 +1032,36 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
             </div>
           </div>
           <SettingsRow
+            title="Local folder"
+            description={
+              selectedCheckout.workspaceRoot === null
+                ? "Optional. Link a folder when this machine should run the project against a checkout or working directory."
+                : "Used on this machine for agents, terminals, Git, actions, and pull requests."
+            }
+            control={
+              <div className="flex items-center gap-2">
+                {selectedCheckout.workspaceRoot !== null ? (
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => void changeSelectedWorkspace("unlink")}
+                  >
+                    Unlink
+                  </Button>
+                ) : null}
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => void changeSelectedWorkspace("pick")}
+                >
+                  {selectedCheckout.workspaceRoot === null ? "Link folder…" : "Change…"}
+                </Button>
+              </div>
+            }
+          />
+          <SettingsRow
             title="Project grouping"
-            description="How this checkout joins project groups in the sidebar. Changing it can move you to a different project group."
+            description="How this machine's project entry joins groups in the sidebar. Changing it can move you to a different project group."
             control={
               <Select
                 value={selectedCheckoutGrouping}
@@ -1022,8 +1102,8 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
           />
           {group.memberProjects.length > 1 ? (
             <SettingsRow
-              title="Remove checkout"
-              description="Removes this checkout and its threads from the project group. Files on disk are not touched."
+              title="Remove local entry"
+              description="Removes this machine's project entry and its threads from the project group. Files on disk are not touched."
               control={
                 <Button
                   size="xs"
@@ -1031,7 +1111,7 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
                   onClick={() => void removeMembers([selectedCheckout])}
                 >
                   <Trash2Icon className="size-3.5" />
-                  Remove checkout
+                  Remove local entry
                 </Button>
               }
             />
@@ -1041,6 +1121,9 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
               <h3 className="text-base font-semibold text-foreground">Actions</h3>
               <p className="text-pretty text-sm text-muted-foreground">
                 Saved and run only in {selectedCheckoutLabel}.
+                {selectedCheckout.workspaceRoot === null
+                  ? " Link a local folder to run them."
+                  : null}
               </p>
             </div>
             <div className="flex w-full flex-wrap gap-1.5 sm:w-auto sm:shrink-0 sm:justify-end">
@@ -1094,7 +1177,7 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
           </div>
           {scripts.length === 0 ? (
             <p className="px-3 py-2 text-base text-muted-foreground sm:px-4 sm:text-sm">
-              No actions configured for this checkout.
+              No actions configured for this local workspace.
             </p>
           ) : (
             scripts.map((script) => {
@@ -1154,7 +1237,7 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
           {t3File.status === "invalid" ? (
             <SettingsRow
               title="t3.json is invalid"
-              description="A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values."
+              description="A t3.json exists in this local folder but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values."
               className="text-warning"
             />
           ) : null}
@@ -1190,18 +1273,20 @@ function ProjectDetail({ group }: { group: SidebarProjectSnapshot }) {
         onDelete={deleteScript}
         onClose={() => setEditorRequest(null)}
       />
-      <ProjectFaviconPickerDialog
-        key={`${representative.environmentId}:${representative.workspaceRoot}:${faviconPickerOpen}`}
-        cwd={representative.workspaceRoot}
-        environmentId={representative.environmentId}
-        onOpenChange={setFaviconPickerOpen}
-        {...(pickProjectFavicon
-          ? { onPickExternal: () => pickProjectFavicon(representative.workspaceRoot) }
-          : {})}
-        onSelect={(path) => void setFaviconPath(path)}
-        open={faviconPickerOpen}
-        projectName={group.displayName}
-      />
+      {representative.workspaceRoot !== null ? (
+        <ProjectFaviconPickerDialog
+          key={`${representative.environmentId}:${representative.workspaceRoot}:${faviconPickerOpen}`}
+          cwd={representative.workspaceRoot}
+          environmentId={representative.environmentId}
+          onOpenChange={setFaviconPickerOpen}
+          {...(pickProjectFavicon
+            ? { onPickExternal: () => pickProjectFavicon(representative.workspaceRoot!) }
+            : {})}
+          onSelect={(path) => void setFaviconPath(path)}
+          open={faviconPickerOpen}
+          projectName={group.displayName}
+        />
+      ) : null}
     </>
   );
 }

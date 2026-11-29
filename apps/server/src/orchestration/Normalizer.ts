@@ -25,13 +25,21 @@ export const canonicalizeClientCommandTimestamps = (
   command: ClientOrchestrationCommand,
   receivedAt: IsoDateTime,
 ): ClientOrchestrationCommand => {
-  const canonicalCommand =
+  let canonicalCommand =
     "createdAt" in command
       ? {
           ...command,
           createdAt: receivedAt,
         }
       : command;
+
+  if (
+    (canonicalCommand.type === "project.create" ||
+      canonicalCommand.type === "project.meta.update") &&
+    canonicalCommand.updatedAt !== undefined
+  ) {
+    canonicalCommand = { ...canonicalCommand, updatedAt: receivedAt };
+  }
 
   if (canonicalCommand.type !== "thread.turn.start" || !canonicalCommand.bootstrap?.createThread) {
     return canonicalCommand;
@@ -111,17 +119,23 @@ export const normalizeDispatchCommand = (command: ClientOrchestrationCommand) =>
     if (canonicalCommand.type === "project.create") {
       return {
         ...canonicalCommand,
-        workspaceRoot: yield* normalizeProjectWorkspaceRootForCreate(
-          canonicalCommand.workspaceRoot,
-          canonicalCommand.createWorkspaceRootIfMissing,
-        ),
-        createWorkspaceRootIfMissing: canonicalCommand.createWorkspaceRootIfMissing === true,
+        workspaceRoot:
+          canonicalCommand.workspaceRoot === null
+            ? null
+            : yield* normalizeProjectWorkspaceRootForCreate(
+                canonicalCommand.workspaceRoot,
+                canonicalCommand.createWorkspaceRootIfMissing,
+              ),
+        createWorkspaceRootIfMissing:
+          canonicalCommand.workspaceRoot !== null &&
+          canonicalCommand.createWorkspaceRootIfMissing === true,
       } satisfies OrchestrationCommand;
     }
 
     if (
       canonicalCommand.type === "project.meta.update" &&
-      canonicalCommand.workspaceRoot !== undefined
+      canonicalCommand.workspaceRoot !== undefined &&
+      canonicalCommand.workspaceRoot !== null
     ) {
       return {
         ...canonicalCommand,

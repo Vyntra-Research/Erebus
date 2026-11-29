@@ -368,18 +368,20 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
         command,
         projectId: command.projectId,
       });
-      yield* requireActiveProjectWorkspaceRootAbsent({
-        readModel,
-        command,
-        workspaceRoot: command.workspaceRoot,
-        exceptProjectId: command.projectId,
-      });
+      if (command.workspaceRoot !== null) {
+        yield* requireActiveProjectWorkspaceRootAbsent({
+          readModel,
+          command,
+          workspaceRoot: command.workspaceRoot,
+          exceptProjectId: command.projectId,
+        });
+      }
 
       return {
         ...(yield* withEventBase({
           aggregateKind: "project",
           aggregateId: command.projectId,
-          occurredAt: command.createdAt,
+          occurredAt: command.updatedAt ?? command.createdAt,
           commandId: command.commandId,
         })),
         type: "project.created",
@@ -391,7 +393,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           faviconPath: null,
           scripts: [],
           createdAt: command.createdAt,
-          updatedAt: command.createdAt,
+          updatedAt: command.updatedAt ?? command.createdAt,
         },
       };
     }
@@ -402,7 +404,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
         command,
         projectId: command.projectId,
       });
-      if (command.workspaceRoot !== undefined) {
+      if (command.workspaceRoot !== undefined && command.workspaceRoot !== null) {
         yield* requireActiveProjectWorkspaceRootAbsent({
           readModel,
           command,
@@ -410,7 +412,7 @@ export const decideOrchestrationCommand = Effect.fn("decideOrchestrationCommand"
           exceptProjectId: command.projectId,
         });
       }
-      const occurredAt = yield* nowIso;
+      const occurredAt = command.updatedAt ?? (yield* nowIso);
       return {
         ...(yield* withEventBase({
           aggregateKind: "project",

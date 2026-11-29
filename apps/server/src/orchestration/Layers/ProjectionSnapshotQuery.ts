@@ -509,7 +509,13 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
       options?.includeDeleted === true
         ? projectRows
         : projectRows.filter((row) => row.deletedAt === null);
-    const uniqueWorkspaceRoots = [...new Set(filteredProjectRows.map((row) => row.workspaceRoot))];
+    const uniqueWorkspaceRoots = [
+      ...new Set(
+        filteredProjectRows.flatMap((row) =>
+          row.workspaceRoot === null ? [] : [row.workspaceRoot],
+        ),
+      ),
+    ];
     const repositoryIdentityByWorkspaceRoot = new Map(
       yield* Effect.forEach(
         uniqueWorkspaceRoots,
@@ -524,7 +530,9 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     return new Map(
       filteredProjectRows.map((row) => [
         row.projectId,
-        repositoryIdentityByWorkspaceRoot.get(row.workspaceRoot) ?? null,
+        row.workspaceRoot === null
+          ? null
+          : (repositoryIdentityByWorkspaceRoot.get(row.workspaceRoot) ?? null),
       ]),
     );
   });
@@ -3593,13 +3601,13 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         Effect.flatMap((option) =>
           Option.isNone(option)
             ? Effect.succeed(Option.none<OrchestrationProject>())
-            : repositoryIdentityResolver.resolve(option.value.workspaceRoot).pipe(
-                Effect.map((repositoryIdentity) =>
+            : option.value.workspaceRoot === null
+              ? Effect.succeed(
                   Option.some({
                     id: option.value.projectId,
                     title: option.value.title,
-                    workspaceRoot: option.value.workspaceRoot,
-                    repositoryIdentity,
+                    workspaceRoot: null,
+                    repositoryIdentity: null,
                     defaultModelSelection: option.value.defaultModelSelection,
                     defaultThreadEnvMode: option.value.defaultThreadEnvMode,
                     faviconPath: option.value.faviconPath ?? null,
@@ -3608,8 +3616,24 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                     updatedAt: option.value.updatedAt,
                     deletedAt: option.value.deletedAt,
                   } satisfies OrchestrationProject),
+                )
+              : repositoryIdentityResolver.resolve(option.value.workspaceRoot).pipe(
+                  Effect.map((repositoryIdentity) =>
+                    Option.some({
+                      id: option.value.projectId,
+                      title: option.value.title,
+                      workspaceRoot: option.value.workspaceRoot,
+                      repositoryIdentity,
+                      defaultModelSelection: option.value.defaultModelSelection,
+                      defaultThreadEnvMode: option.value.defaultThreadEnvMode,
+                      faviconPath: option.value.faviconPath ?? null,
+                      scripts: option.value.scripts,
+                      createdAt: option.value.createdAt,
+                      updatedAt: option.value.updatedAt,
+                      deletedAt: option.value.deletedAt,
+                    } satisfies OrchestrationProject),
+                  ),
                 ),
-              ),
         ),
       );
 
@@ -3624,13 +3648,15 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
       Effect.flatMap((option) =>
         Option.isNone(option)
           ? Effect.succeed(Option.none<OrchestrationProjectShell>())
-          : repositoryIdentityResolver
-              .resolve(option.value.workspaceRoot)
-              .pipe(
-                Effect.map((repositoryIdentity) =>
-                  Option.some(mapProjectShellRow(option.value, repositoryIdentity)),
+          : option.value.workspaceRoot === null
+            ? Effect.succeed(Option.some(mapProjectShellRow(option.value, null)))
+            : repositoryIdentityResolver
+                .resolve(option.value.workspaceRoot)
+                .pipe(
+                  Effect.map((repositoryIdentity) =>
+                    Option.some(mapProjectShellRow(option.value, repositoryIdentity)),
+                  ),
                 ),
-              ),
       ),
     );
 

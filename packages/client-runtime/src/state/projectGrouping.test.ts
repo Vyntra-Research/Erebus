@@ -24,7 +24,7 @@ const repositoryIdentity = {
 
 function makeProject(
   id: string,
-  workspaceRoot: string,
+  workspaceRoot: string | null,
   overrides: Partial<EnvironmentProject> = {},
 ): EnvironmentProject {
   return {
@@ -104,6 +104,23 @@ describe("buildProjectGroups", () => {
     expect(groups).toHaveLength(3);
     expect(groups.flatMap((group) => group.members)).toHaveLength(3);
     expect(groups.map((group) => group.label)).toEqual(["t3code", "t3code-2", "t3code-3"]);
+  });
+
+  it("keeps unlinked organizational folders distinct without inventing a physical path", () => {
+    const first = makeProject("research", null, { repositoryIdentity: null });
+    const second = makeProject("research-archive", null, { repositoryIdentity: null });
+
+    const groups = buildProjectGroups({
+      projects: [first, second],
+      settings: settings("repository"),
+    });
+
+    expect(groups).toHaveLength(2);
+    expect(groups.map((group) => group.representative.id)).toEqual([
+      "research",
+      "research-archive",
+    ]);
+    expect(derivePhysicalProjectKey(first)).not.toBe(derivePhysicalProjectKey(second));
   });
 
   it("applies a physical-project override without dropping its siblings", () => {

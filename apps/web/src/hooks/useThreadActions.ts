@@ -421,7 +421,12 @@ export function useThreadActions() {
         }
       }
 
-      if (!shouldDeleteWorktree || !orphanedWorktreePath || !threadProject) {
+      if (
+        !shouldDeleteWorktree ||
+        !orphanedWorktreePath ||
+        !threadProject ||
+        threadProject.workspaceRoot === null
+      ) {
         return deleteResult;
       }
 

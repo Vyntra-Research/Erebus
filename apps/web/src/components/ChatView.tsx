@@ -2921,8 +2921,10 @@ function ChatViewContent(props: ChatViewProps) {
   const activeWorkspaceRoot = activeThreadWorktreePath ?? activeProjectCwd ?? undefined;
   const activeTerminalLaunchContext =
     terminalUiLaunchContext?.threadId === activeThreadId ? terminalUiLaunchContext : null;
-  // Default true while loading to avoid toolbar flicker.
-  const isGitRepo = gitStatusQuery.data?.isRepo ?? true;
+  // Default true while a real workspace is loading to avoid toolbar flicker.
+  // An organizational project has no checkout to probe and must never expose
+  // worktree controls merely because the query is absent.
+  const isGitRepo = gitStatusCwd === null ? false : (gitStatusQuery.data?.isRepo ?? true);
   const showComposerContextStrip = shouldShowComposerContextStrip({
     hasActiveProject: activeProject !== null,
     isGitRepo,
@@ -3234,6 +3236,7 @@ function ChatViewContent(props: ChatViewProps) {
         });
       }
       const targetCwd = options?.cwd ?? gitCwd ?? activeProject.workspaceRoot;
+      if (targetCwd === null) return;
       const baseTerminalId =
         terminalUiState.activeTerminalId || activeKnownTerminalIds[0] || DEFAULT_THREAD_TERMINAL_ID;
       const isBaseTerminalBusy = runningTerminalIds.includes(baseTerminalId);
@@ -3338,7 +3341,6 @@ function ChatViewContent(props: ChatViewProps) {
   const persistProjectScripts = useCallback(
     async (input: {
       projectId: ProjectId;
-      projectCwd: string;
       previousScripts: ReadonlyArray<ProjectScript>;
       nextScripts: ReadonlyArray<ProjectScript>;
       keybinding?: string | null;
@@ -3397,7 +3399,6 @@ function ChatViewContent(props: ChatViewProps) {
 
       return persistProjectScripts({
         projectId: activeProject.id,
-        projectCwd: activeProject.workspaceRoot,
         previousScripts: activeProject.scripts,
         nextScripts,
         keybinding: input.keybinding,
@@ -3430,7 +3431,6 @@ function ChatViewContent(props: ChatViewProps) {
 
       return persistProjectScripts({
         projectId: activeProject.id,
-        projectCwd: activeProject.workspaceRoot,
         previousScripts: activeProject.scripts,
         nextScripts,
         keybinding: input.keybinding,
@@ -3450,7 +3450,6 @@ function ChatViewContent(props: ChatViewProps) {
 
       const result = await persistProjectScripts({
         projectId: activeProject.id,
-        projectCwd: activeProject.workspaceRoot,
         previousScripts: activeProject.scripts,
         nextScripts,
         keybinding: null,
@@ -3611,6 +3610,7 @@ function ChatViewContent(props: ChatViewProps) {
   const addTerminalSurface = useCallback(() => {
     if (!activeThreadRef || !activeThreadId || !activeProject) return;
     const cwd = gitCwd ?? activeProject.workspaceRoot;
+    if (cwd === null) return;
     const terminalId = nextTerminalId(allocatableActiveTerminalIds);
     useRightPanelStore.getState().openTerminal(activeThreadRef, terminalId);
     setTerminalFocusRequestId((value) => value + 1);
@@ -3649,6 +3649,7 @@ function ChatViewContent(props: ChatViewProps) {
       }
       const terminalId = nextTerminalId(allocatableActiveTerminalIds);
       const cwd = gitCwd ?? activeProject.workspaceRoot;
+      if (cwd === null) return;
       useRightPanelStore
         .getState()
         .splitTerminal(activeThreadRef, activeRightPanelSurface.id, terminalId, direction);
@@ -5915,7 +5916,7 @@ function ChatViewContent(props: ChatViewProps) {
                     },
                   }
                 : {}),
-              ...(baseBranchForWorktree && activeProject
+              ...(baseBranchForWorktree && activeProject?.workspaceRoot
                 ? {
                     prepareWorktree: {
                       projectCwd: activeProject.workspaceRoot,

@@ -740,7 +740,7 @@ const make = Effect.gen(function* () {
     if (thread.worktreePath) return thread.worktreePath;
     if (thread.projectId !== null) {
       const project = yield* resolveProject(thread.projectId);
-      return project?.workspaceRoot;
+      if (project?.workspaceRoot) return project.workspaceRoot;
     }
     const workspaceRoot = path.join(serverConfig.stateDir, "standalone-workspaces", thread.id);
     yield* fileSystem.makeDirectory(workspaceRoot, { recursive: true });
@@ -775,6 +775,9 @@ const make = Effect.gen(function* () {
       return;
     }
     const cwd = project.workspaceRoot;
+    if (cwd === null) {
+      return;
+    }
     yield* Effect.logWarning("provider command reactor recreating missing worktree", {
       threadId: thread.id,
       worktreePath,

@@ -264,11 +264,11 @@ export function useSelectedThreadGitActions() {
       await runSelectedThreadGitMutation(
         "create_worktree",
         "Creating worktree",
-        async ({ thread, project }) => {
+        async ({ thread, cwd }) => {
           const result = await createWorktree({
             environmentId: thread.environmentId,
             input: {
-              cwd: project.workspaceRoot,
+              cwd,
               refName: nextWorktree.baseBranch,
               newRefName: sanitizeFeatureBranchName(nextWorktree.newBranch),
               path: null,

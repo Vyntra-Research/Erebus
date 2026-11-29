@@ -4,13 +4,16 @@ Erebus can store portable thread history in a Git repository so the same work ca
 
 ## What sync includes
 
-The mirror contains primary thread history and attachments for active and settled threads. The following state stays local:
+The mirror contains primary thread history and attachments for active and settled threads, plus the project folders that organize them. Empty project folders are included. The following state stays local:
 
-- archived, deleted, and co-agent histories
+- archived and co-agent histories
 - Codex accounts and credentials
 - provider, model, and permission settings
+- sidebar preferences, including the automatic settle-after-days policy
 - wallpapers and other device-local appearance data
 - project paths on the current device
+
+Deleting a synced thread publishes a tombstone. Other devices remove that thread on their next pull instead of restoring it from an older copy.
 
 Use a private repository when the conversations or attachments are private.
 
@@ -30,8 +33,8 @@ Erebus reports local and remote changes separately. **Check** compares them, whi
 
 Resolve each conflicting thread on its own. You can use the remote history, keep both histories as separate threads, or replace that remote thread with the local history during a push. Replacement stays scoped to the selected thread.
 
-## Link projects on another device
+## Projects on another device
 
-The mirror stores a portable project identity. Each device maps that identity to its own filesystem path through **Optional project links**. An unmatched thread arrives as standalone and can be linked later.
+The mirror stores each project's portable identity, name, and thread membership. On pull, Erebus creates any missing project as an unlinked organizational folder and places its threads there. This also reassociates threads that an older Erebus version imported as standalone.
 
-Project links remain local to each device.
+Map a project to a filesystem path during pull through **Optional project links**, or link it later from the project's `...` menu or **Settings > Projects**. Project paths never enter the sync repository and can differ between devices.

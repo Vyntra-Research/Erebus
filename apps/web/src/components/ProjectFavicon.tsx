@@ -13,6 +13,20 @@ const loadedProjectFaviconSrcs = new Map<string, string>();
 
 export function ProjectFavicon(input: {
   environmentId: EnvironmentId;
+  cwd: string | null;
+  faviconPath?: string | null | undefined;
+  className?: string | undefined;
+  fallbackIcon?: ComponentType<{ className?: string }>;
+}) {
+  if (input.cwd === null) {
+    const FallbackIcon = input.fallbackIcon ?? FolderIcon;
+    return <ProjectFaviconFallback className={input.className} icon={FallbackIcon} />;
+  }
+  return <LinkedProjectFavicon {...input} cwd={input.cwd} />;
+}
+
+function LinkedProjectFavicon(input: {
+  environmentId: EnvironmentId;
   cwd: string;
   faviconPath?: string | null | undefined;
   className?: string | undefined;

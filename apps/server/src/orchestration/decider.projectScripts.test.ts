@@ -42,6 +42,76 @@ it.layer(NodeServices.layer)("decider project scripts", (it) => {
     }),
   );
 
+  it.effect("creates an organizational project without a workspace and preserves sync time", () =>
+    Effect.gen(function* () {
+      const createdAt = "2026-01-01T00:00:00.000Z";
+      const updatedAt = "2026-01-02T00:00:00.000Z";
+      const result = yield* decideOrchestrationCommand({
+        command: {
+          type: "project.create",
+          commandId: CommandId.make("cmd-project-create-unlinked"),
+          projectId: asProjectId("project-unlinked"),
+          title: "Portable folder",
+          workspaceRoot: null,
+          createdAt,
+          updatedAt,
+        },
+        readModel: createEmptyReadModel(createdAt),
+      });
+
+      const event = Array.isArray(result) ? result[0] : result;
+      expect(event.occurredAt).toBe(updatedAt);
+      expect(event.payload).toMatchObject({
+        workspaceRoot: null,
+        createdAt,
+        updatedAt,
+      });
+    }),
+  );
+
+  it.effect("unlinks a project's workspace at the supplied sync time", () =>
+    Effect.gen(function* () {
+      const createdAt = "2026-01-01T00:00:00.000Z";
+      const updatedAt = "2026-01-02T00:00:00.000Z";
+      const readModel = yield* projectEvent(createEmptyReadModel(createdAt), {
+        sequence: 1,
+        eventId: asEventId("evt-project-create-linked"),
+        aggregateKind: "project",
+        aggregateId: asProjectId("project-linked"),
+        type: "project.created",
+        occurredAt: createdAt,
+        commandId: CommandId.make("cmd-project-create-linked"),
+        causationEventId: null,
+        correlationId: CommandId.make("cmd-project-create-linked"),
+        metadata: {},
+        payload: {
+          projectId: asProjectId("project-linked"),
+          title: "Linked project",
+          workspaceRoot: "/tmp/linked",
+          defaultModelSelection: null,
+          scripts: [],
+          createdAt,
+          updatedAt: createdAt,
+        },
+      });
+
+      const result = yield* decideOrchestrationCommand({
+        command: {
+          type: "project.meta.update",
+          commandId: CommandId.make("cmd-project-unlink"),
+          projectId: asProjectId("project-linked"),
+          workspaceRoot: null,
+          updatedAt,
+        },
+        readModel,
+      });
+
+      const event = Array.isArray(result) ? result[0] : result;
+      expect(event.occurredAt).toBe(updatedAt);
+      expect(event.payload).toMatchObject({ workspaceRoot: null, updatedAt });
+    }),
+  );
+
   it.effect("propagates scripts in project.meta.update payload", () =>
     Effect.gen(function* () {
       const now = "2026-01-01T00:00:00.000Z";

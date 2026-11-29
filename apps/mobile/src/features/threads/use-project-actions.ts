@@ -44,6 +44,12 @@ export function useCreateProjectThread() {
       const threadId = ThreadId.make(metadata.threadId);
       const initialMessageText = input.initialMessageText.trim();
 
+      if (input.envMode === "worktree" && input.project.workspaceRoot === null) {
+        const error = new Error("Link a local folder before creating a worktree.");
+        setPendingConnectionError(error.message);
+        return AsyncResult.failure(Cause.fail(error));
+      }
+
       const validationError = validateProjectThreadCreation({
         environmentId: input.project.environmentId,
         projectId: input.project.id,

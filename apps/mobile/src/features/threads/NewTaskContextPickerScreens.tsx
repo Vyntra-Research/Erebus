@@ -252,7 +252,7 @@ export function NewTaskBranchPickerRouteScreen() {
           branchWorktreePath: branch.worktreePath,
           workspaceMode: flow.workspaceMode,
         });
-        if (needsCheckout && flow.selectedProject) {
+        if (needsCheckout && flow.selectedProject?.workspaceRoot) {
           setSwitchingBranchName(branch.name);
           const result = await switchRef({
             environmentId: flow.selectedProject.environmentId,

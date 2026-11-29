@@ -154,9 +154,13 @@ export function buildProjectActionItems(input: {
   return input.projects.map((project) => ({
     kind: "action",
     value: `${input.valuePrefix}:${project.environmentId}:${project.id}`,
-    searchTerms: [project.title, project.workspaceRoot, ...(input.searchTerms?.(project) ?? [])],
+    searchTerms: [
+      project.title,
+      ...(project.workspaceRoot === null ? [] : [project.workspaceRoot]),
+      ...(input.searchTerms?.(project) ?? []),
+    ],
     title: project.title,
-    description: input.renderDescription?.(project) ?? project.workspaceRoot,
+    description: input.renderDescription?.(project) ?? project.workspaceRoot ?? "No local folder",
     icon: input.icon(project),
     ...(input.shortcutCommand !== undefined ? { shortcutCommand: input.shortcutCommand } : {}),
     run: async () => {

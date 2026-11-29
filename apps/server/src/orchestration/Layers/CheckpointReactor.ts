@@ -195,7 +195,7 @@ const make = Effect.gen(function* () {
     const project = yield* projectionSnapshotQuery
       .getProjectShellById(projectId)
       .pipe(Effect.map(Option.getOrUndefined));
-    return project ? [project] : [];
+    return project?.workspaceRoot ? [{ ...project, workspaceRoot: project.workspaceRoot }] : [];
   });
 
   const isGitWorkspace = checkpointStore.isGitRepository;

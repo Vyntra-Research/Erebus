@@ -22,7 +22,7 @@ export function deriveThreadTitleFromPrompt(value: string): string {
 
 export interface ProjectThreadStartTurnSpec {
   readonly projectId: ProjectId;
-  readonly projectCwd: string;
+  readonly projectCwd: string | null;
   readonly threadId: string;
   readonly commandId: string;
   readonly messageId: string;
@@ -48,6 +48,9 @@ export interface ProjectThreadStartTurnSpec {
 export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpec) {
   const title = deriveThreadTitleFromPrompt(spec.text);
   const isWorktree = spec.workspaceMode === "worktree";
+  if (isWorktree && spec.projectCwd === null) {
+    throw new Error("A linked local folder is required to create a worktree.");
+  }
   return {
     commandId: CommandId.make(spec.commandId),
     threadId: ThreadId.make(spec.threadId),
@@ -75,7 +78,7 @@ export function buildProjectThreadStartTurnInput(spec: ProjectThreadStartTurnSpe
       ...(isWorktree
         ? {
             prepareWorktree: {
-              projectCwd: spec.projectCwd,
+              projectCwd: spec.projectCwd!,
               baseBranch: spec.branch!,
               branch: spec.worktreeBranchName,
               ...(spec.startFromOrigin ? { startFromOrigin: true } : {}),

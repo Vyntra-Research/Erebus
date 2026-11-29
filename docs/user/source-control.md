@@ -4,9 +4,9 @@ Erebus works with local Git repositories and can connect to GitHub, GitLab, Bitb
 
 ## Projects and repositories
 
-Use **Add project** to open a local folder, clone a Git URL, or choose a repository from a connected host. A local repository can be published from the project actions. For an empty repository, Erebus creates the remote and waits for the first commit before pushing.
+Use **Add project** to open a local folder, clone a Git URL, choose a repository from a connected host, or create an **Empty folder** for organization only. Link or change an empty project's local folder later from its `...` menu or settings. A local repository can be published from the project actions. For an empty repository, Erebus creates the remote and waits for the first commit before pushing.
 
-The project toolbar can initialize Git, open the folder in an editor, create or switch branches, and show the current diff. Each turn also has a hidden checkpoint for review and revert.
+For projects linked to a local folder, the project toolbar can initialize Git, open the folder in an editor, create or switch branches, and show the current diff. Each turn also has a hidden checkpoint for review and revert.
 
 ## Pull requests
 

@@ -166,15 +166,19 @@ export function useNewThreadHandler() {
       // skipped entirely when a higher-priority source decides, and its
       // query atom caches per project after the first call.
       const resolveDefaultEnvMode = async (): Promise<DraftThreadEnvMode> => {
+        if (project?.workspaceRoot === null) {
+          return "local";
+        }
         const consultProjectFile = project !== undefined && project.defaultThreadEnvMode == null;
         return resolveDefaultThreadEnvMode({
           projectSetting: project?.defaultThreadEnvMode,
-          projectFile: consultProjectFile
-            ? await readT3ProjectFileDefaultThreadEnvMode(
-                project.environmentId,
-                project.workspaceRoot,
-              )
-            : null,
+          projectFile:
+            consultProjectFile && project?.workspaceRoot
+              ? await readT3ProjectFileDefaultThreadEnvMode(
+                  project.environmentId,
+                  project.workspaceRoot,
+                )
+              : null,
           globalDefault: primaryServerSettings.defaultThreadEnvMode,
         });
       };
@@ -461,7 +465,9 @@ export function useHandleNewThread() {
       getId: getProjectOrderKey,
       getPreferenceIds: (project) => [
         getProjectOrderKey(project),
-        legacyProjectCwdPreferenceKey(project.workspaceRoot),
+        ...(project.workspaceRoot === null
+          ? []
+          : [legacyProjectCwdPreferenceKey(project.workspaceRoot)]),
       ],
     });
   }, [projectOrder, projects]);
