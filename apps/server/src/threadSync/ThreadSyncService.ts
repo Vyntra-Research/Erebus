@@ -3591,11 +3591,23 @@ export const make = Effect.gen(function* () {
         }
 
         if (boundLocalIds.has(projectId)) {
-          return yield* syncError(
-            "import",
-            "conflict",
-            `Local project '${projectId}' is already bound to another synchronized folder.`,
-          );
+          // A materialized local ID identifies its source folder. Reclaim it only
+          // when the older binding has no remote folder or thread references.
+          const priorIndex = bindings.findIndex((binding) => binding.projectId === projectId);
+          const priorBinding = bindings[priorIndex]!;
+          if (
+            remoteProjects.has(priorBinding.syncProjectId) ||
+            state.threadBindings.some(
+              (binding) => binding.syncProjectId === priorBinding.syncProjectId,
+            )
+          ) {
+            return yield* syncError(
+              "import",
+              "conflict",
+              `Local project '${projectId}' is already bound to another synchronized folder.`,
+            );
+          }
+          bindings.splice(priorIndex, 1);
         }
         bindings.push({
           syncProjectId: remoteProject.syncProjectId,
