@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.35 - 2026-11-29
+
+### Fixed
+
+- Allow Thread Sync to pull changes into previously imported threads. The import concurrency check now compares the thread's local update timestamp instead of the later timestamp of its portable import event, while still rejecting genuine concurrent edits.
+
 ## 2.0.0-beta.34 - 2026-11-29
 
 ### Added
