@@ -142,6 +142,9 @@ export interface ProjectionThreadSyncExportThread {
     readonly deletedAt: string | null;
   };
   readonly createdAt: string;
+  /** Projection timestamp used by the import concurrency guard. */
+  readonly localUpdatedAt: string;
+  /** Portable event timestamp used to compare synchronized revisions. */
   readonly updatedAt: string;
   /** Active threads are indexed but their bodies must not be exported. */
   readonly active: boolean;

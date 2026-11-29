@@ -3550,6 +3550,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
 
       assert.equal(thread?.threadSequence, createdSequence[0]?.sequence);
       assert.equal(thread?.updatedAt, createdAt);
+      assert.equal(thread?.localUpdatedAt, linkedAt);
 
       const pageAfterLocalMove = yield* snapshotQuery.listThreadSyncExportTurnsPage!({
         threadId,
@@ -3612,7 +3613,45 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
 
       assert.equal(threadAfterLocalMove?.threadSequence, renamedSequence[0]?.sequence);
       assert.equal(threadAfterLocalMove?.updatedAt, renamedAt);
+      assert.equal(threadAfterLocalMove?.localUpdatedAt, linkedAt);
       assert.deepEqual(pageAfterRenameAndLocalMove, { rows: [], next: null });
+    }),
+  );
+
+  it.effect("keeps an imported thread's local timestamp separate from its portable watermark", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const threadId = ThreadId.make("thread-sync-import-timestamp");
+      const localUpdatedAt = "2026-11-28T21:15:20.736Z";
+      const importedAt = "2026-11-29T01:17:53.894Z";
+
+      yield* sql`
+        INSERT INTO projection_threads (
+          thread_id, title, model_selection_json, created_at, updated_at
+        ) VALUES (
+          ${threadId}, ${"Imported thread"},
+          ${'{"instanceId":"codex","model":"gpt-6.1-sol"}'},
+          ${"2026-10-22T05:08:54.118Z"}, ${localUpdatedAt}
+        )
+      `;
+      yield* sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, command_id, causation_event_id, correlation_id,
+          actor_kind, payload_json, metadata_json
+        ) VALUES (
+          ${EventId.make("event-thread-sync-import-timestamp")}, ${"thread"}, ${threadId}, 0,
+          ${"thread.sync-imported"}, ${importedAt},
+          ${CommandId.make("command-thread-sync-import-timestamp")},
+          ${null}, ${null}, ${"server"}, ${"{}"}, ${"{}"}
+        )
+      `;
+
+      const index = yield* snapshotQuery.getThreadSyncExportIndex!();
+      const thread = index.threads.find((candidate) => candidate.id === threadId);
+      assert.equal(thread?.updatedAt, importedAt);
+      assert.equal(thread?.localUpdatedAt, localUpdatedAt);
     }),
   );
 

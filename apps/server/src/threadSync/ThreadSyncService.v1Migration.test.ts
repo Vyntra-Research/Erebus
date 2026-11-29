@@ -182,6 +182,7 @@ describe("ThreadSyncService v1 remote migration", () => {
                   threadSequence: 1,
                   lifecycle: remoteThread.lifecycle,
                   createdAt: remoteThread.createdAt,
+                  localUpdatedAt: remoteThread.updatedAt,
                   updatedAt: remoteThread.updatedAt,
                   active: false,
                 },
