@@ -4869,6 +4869,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                       deletedAt: row.deletedAt,
                     },
                     createdAt: row.createdAt,
+                    localUpdatedAt: row.updatedAt,
                     updatedAt:
                       watermarkByThread.get(row.threadId)?.portableUpdatedAt ?? row.updatedAt,
                     active: activeThreadIds.has(row.threadId),

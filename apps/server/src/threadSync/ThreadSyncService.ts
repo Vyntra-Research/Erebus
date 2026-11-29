@@ -3804,7 +3804,7 @@ export const make = Effect.gen(function* () {
           targetThreadId,
           projectId: localProjectId,
           mode,
-          expectedLocalUpdatedAt: existing?.updatedAt ?? null,
+          expectedLocalUpdatedAt: existing?.localUpdatedAt ?? null,
           ...(mode === "create"
             ? {
                 localState: {

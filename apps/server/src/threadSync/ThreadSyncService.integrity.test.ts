@@ -272,6 +272,7 @@ describe("ThreadSyncService corrupt local state", () => {
                   deletedAt: null,
                 },
                 createdAt: "2026-10-11T12:00:00.000Z",
+                localUpdatedAt: "2026-10-11T12:01:00.000Z",
                 updatedAt: "2026-10-11T12:01:00.000Z",
                 active: false,
               },
@@ -286,7 +287,7 @@ describe("ThreadSyncService corrupt local state", () => {
           fetchIntervalSeconds: 60,
         });
 
-        expect(configured.status.pendingPushCount).toBe(1);
+        expect(configured.status.pendingPushCount).toBe(2);
         expect(configured.status.localRevision).not.toBeNull();
         const persisted = yield* loadThreadSyncLocalState(harness.statePath);
         expect(persisted.projectBindings).toHaveLength(1);
