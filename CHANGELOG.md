@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.37 - 2026-11-29
+
+### Fixed
+
+- Publish a thread's current project membership when it moves between organizational folders. Repeated sync checks keep the original binding as the comparison baseline, and Pull does not relocate a thread with pending local changes before conflict resolution.
+
 ## 2.0.0-beta.36 - 2026-11-29
 
 ### Fixed
