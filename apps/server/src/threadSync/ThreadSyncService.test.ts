@@ -26,7 +26,6 @@ import {
   portableRepositoryIdentity,
   pruneDanglingPortableCoagents,
   reconcileExportedThreadBindings,
-  restoreSynchronizedThreadProjectIdentity,
   remapImportedSnapshot,
   replayThreadSyncBindingEvents,
   resolveThreadSyncV2LocalRevision,
@@ -949,6 +948,7 @@ describe("selectSynchronizedThreadProjectMoves", () => {
             baseRevision: "remote-revision" as never,
           },
         ],
+        eligibleThreadIds: new Set([threadId]),
         localThreads: [
           {
             id: threadId,
@@ -978,12 +978,36 @@ describe("selectSynchronizedThreadProjectMoves", () => {
             baseRevision: "remote-revision" as never,
           },
         ],
+        eligibleThreadIds: new Set([threadId]),
         localThreads: [
           {
             id: threadId,
             projectId: null,
             coagent: null,
             active: true,
+            lifecycle: { archivedAt: null, deletedAt: null },
+          },
+        ],
+      }),
+    ).toEqual([]);
+    expect(
+      selectSynchronizedThreadProjectMoves({
+        projectBindings: [{ syncProjectId, projectId, linkedAt: "2026-10-11T12:00:00.000Z" }],
+        threadBindings: [
+          {
+            syncThreadId: ThreadId.make("sync-thread"),
+            localThreadId: threadId,
+            syncProjectId,
+            baseRevision: "remote-revision" as never,
+          },
+        ],
+        eligibleThreadIds: new Set(),
+        localThreads: [
+          {
+            id: threadId,
+            projectId: null,
+            coagent: null,
+            active: false,
             lifecycle: { archivedAt: null, deletedAt: null },
           },
         ],
@@ -1569,7 +1593,7 @@ describe("pruneDanglingPortableCoagents", () => {
 });
 
 describe("reconcileExportedThreadBindings", () => {
-  it("keeps the portable project identity when an imported thread stays standalone locally", () => {
+  it("exports a locally detached thread as standalone", () => {
     const localThreadId = "local-standalone" as ThreadId;
     const existing = {
       syncThreadId: "sync-standalone" as ThreadId,
@@ -1584,10 +1608,10 @@ describe("reconcileExportedThreadBindings", () => {
         threads: [{ id: localThreadId, projectId: null }],
         syncProjectByLocal: new Map(),
       }),
-    ).toEqual([existing]);
+    ).toEqual([{ ...existing, syncProjectId: null }]);
   });
 
-  it("keeps the portable project identity when a synced thread is linked to another local project", () => {
+  it("exports a move to another local project", () => {
     const localThreadId = "local-linked" as ThreadId;
     const localProjectId = "local-project" as ProjectId;
     const existing = {
@@ -1605,10 +1629,10 @@ describe("reconcileExportedThreadBindings", () => {
           [localProjectId, "different-local-project" as ThreadSyncProjectId],
         ]),
       }),
-    ).toEqual([existing]);
+    ).toEqual([{ ...existing, syncProjectId: "different-local-project" }]);
   });
 
-  it("keeps a synced standalone thread portable as standalone after a local link", () => {
+  it("exports a link from standalone to a local project", () => {
     const localThreadId = "local-standalone-linked" as ThreadId;
     const localProjectId = "local-project" as ProjectId;
     const existing = {
@@ -1626,46 +1650,7 @@ describe("reconcileExportedThreadBindings", () => {
           [localProjectId, "different-local-project" as ThreadSyncProjectId],
         ]),
       }),
-    ).toEqual([existing]);
-  });
-
-  it("repairs a project identity changed by an older client when its base is still current", () => {
-    const remoteRevision = threadSyncRevision({ remote: true });
-    const binding = {
-      syncThreadId: "sync-thread" as ThreadId,
-      localThreadId: "local-thread" as ThreadId,
-      syncProjectId: "incorrect-local-project" as ThreadSyncProjectId,
-      baseRevision: remoteRevision,
-    };
-
-    expect(
-      restoreSynchronizedThreadProjectIdentity({
-        binding,
-        remote: {
-          revision: remoteRevision,
-          syncProjectId: "remote-project" as ThreadSyncProjectId,
-        },
-      }),
-    ).toEqual({ ...binding, syncProjectId: "remote-project" });
-  });
-
-  it("does not rewrite a divergent project identity from a newer remote revision", () => {
-    const binding = {
-      syncThreadId: "sync-thread" as ThreadId,
-      localThreadId: "local-thread" as ThreadId,
-      syncProjectId: "local-project" as ThreadSyncProjectId,
-      baseRevision: threadSyncRevision({ version: "base" }),
-    };
-
-    expect(
-      restoreSynchronizedThreadProjectIdentity({
-        binding,
-        remote: {
-          revision: threadSyncRevision({ version: "newer" }),
-          syncProjectId: "remote-project" as ThreadSyncProjectId,
-        },
-      }),
-    ).toBe(binding);
+    ).toEqual([{ ...existing, syncProjectId: "different-local-project" }]);
   });
 
   it("recovers the write-ahead binding map on either side of an import crash", () => {
@@ -1773,6 +1758,7 @@ describe("interrupted v2 sync recovery", () => {
       localThreadId: "local-thread" as ThreadId,
       sourceKeyHash: "local-source-key",
       threadSequence: 5028,
+      syncProjectId: "sync-project" as ThreadSyncProjectId,
     };
 
     expect(
@@ -1800,6 +1786,7 @@ describe("interrupted v2 sync recovery", () => {
       localThreadId: "local-thread" as ThreadId,
       sourceKeyHash: "changed-source-key",
       threadSequence: 5029,
+      syncProjectId: "sync-project" as ThreadSyncProjectId,
     };
     const localRevision = resolveThreadSyncV2LocalRevision({
       binding: {
@@ -1818,6 +1805,47 @@ describe("interrupted v2 sync recovery", () => {
     });
 
     expect(localRevision).not.toBe(baseRevision);
+  });
+
+  it("detects a project move even when the imported thread sequence is unchanged", () => {
+    const baseRevision = threadSyncRevision({ version: "remote" });
+    const localThreadId = "local-thread" as ThreadId;
+    const importWatermark = {
+      threadId: localThreadId,
+      threadSequence: 5028,
+      sourceRevision: baseRevision,
+    };
+    const binding = {
+      syncThreadId: "sync-thread" as ThreadId,
+      localThreadId,
+      syncProjectId: null,
+      baseRevision,
+    };
+    const changed = resolveThreadSyncV2LocalRevision({
+      binding,
+      descriptor: {
+        localThreadId,
+        sourceKeyHash: "moved-source-key",
+        threadSequence: 5028,
+        syncProjectId: "new-project" as ThreadSyncProjectId,
+      },
+      remote: undefined,
+      importWatermark,
+    });
+    expect(changed).not.toBe(baseRevision);
+    expect(
+      resolveThreadSyncV2LocalRevision({
+        binding,
+        descriptor: {
+          localThreadId,
+          sourceKeyHash: "old-source-key",
+          threadSequence: 5028,
+          syncProjectId: null,
+        },
+        remote: undefined,
+        importWatermark,
+      }),
+    ).toBe(baseRevision);
   });
 
   it.effect("finishes a durable sync mutation after its caller is interrupted", () =>

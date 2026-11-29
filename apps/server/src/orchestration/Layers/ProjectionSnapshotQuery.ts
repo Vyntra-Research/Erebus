@@ -1132,8 +1132,8 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     `,
   });
 
-  // V2 exports only the title from thread.meta-updated. Project links, model
-  // selection, checkout metadata, and their reset fields stay on this device.
+  // Project moves advance the portable cursor, while retaining the thread's
+  // visible updatedAt so moving a thread does not reorder the sidebar.
   const listThreadSyncWatermarkRows = SqlSchema.findAll({
     Request: Schema.Void,
     Result: ThreadSyncWatermarkRowSchema,
@@ -1141,7 +1141,12 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
       SELECT
         threads.thread_id AS "threadId",
         COALESCE(MAX(events.sequence), 0) AS "threadSequence",
-        COALESCE(MAX(events.occurred_at), threads.created_at) AS "portableUpdatedAt"
+        COALESCE(MAX(CASE
+          WHEN events.event_type = 'thread.meta-updated'
+            AND json_type(events.payload_json, '$.title') IS NULL
+          THEN NULL
+          ELSE events.occurred_at
+        END), threads.created_at) AS "portableUpdatedAt"
       FROM projection_threads AS threads
       LEFT JOIN orchestration_events AS events
         ON events.aggregate_kind = 'thread'
@@ -1149,6 +1154,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         AND NOT (
           events.event_type = 'thread.meta-updated'
           AND json_type(events.payload_json, '$.title') IS NULL
+          AND json_type(events.payload_json, '$.projectId') IS NULL
         )
       GROUP BY threads.thread_id
       ORDER BY threads.thread_id ASC
