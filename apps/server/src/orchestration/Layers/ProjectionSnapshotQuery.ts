@@ -1105,6 +1105,9 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
     execute: () => sql`
       SELECT threads.thread_id AS "threadId"
       FROM projection_threads AS threads
+      LEFT JOIN projection_turns AS latest_turn
+        ON latest_turn.thread_id = threads.thread_id
+        AND latest_turn.turn_id = threads.latest_turn_id
       WHERE EXISTS (
         SELECT 1
         FROM projection_turns AS turns
@@ -1113,6 +1116,10 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             turns.turn_id IS NULL
             OR turns.completed_at IS NULL
             OR turns.state IN ('pending', 'running')
+          )
+          AND (
+            latest_turn.completed_at IS NULL
+            OR turns.requested_at >= latest_turn.completed_at
           )
       ) OR EXISTS (
         SELECT 1

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.39 - 2026-11-29
+
+### Fixed
+
+- Ignore an orphaned pending turn once a later turn has completed when deciding whether Thread Sync may export a thread. A genuinely new pending turn still blocks export.
+
 ## 2.0.0-beta.38 - 2026-11-29
 
 ### Fixed

@@ -3667,6 +3667,54 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
     }),
   );
 
+  it.effect("does not treat a pending turn superseded by a completed turn as active", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const threadId = ThreadId.make("thread-sync-stale-pending-turn");
+      const completedTurnId = TurnId.make("turn-sync-completed-after-pending");
+      yield* sql`
+        INSERT INTO projection_threads (
+          thread_id, title, model_selection_json, latest_turn_id, created_at, updated_at
+        ) VALUES (
+          ${threadId}, ${"Completed thread"},
+          ${'{"instanceId":"codex","model":"gpt-6.1-sol"}'}, ${completedTurnId},
+          ${"2026-11-27T23:00:00.000Z"}, ${"2026-11-27T23:15:00.000Z"}
+        )
+      `;
+      yield* sql`
+        INSERT INTO projection_turns (
+          thread_id, turn_id, pending_message_id, state, requested_at,
+          started_at, completed_at, checkpoint_files_json
+        ) VALUES
+          (
+            ${threadId}, ${null}, ${"orphan-message"}, ${"pending"},
+            ${"2026-11-27T23:05:00.000Z"}, ${null}, ${null}, ${"[]"}
+          ),
+          (
+            ${threadId}, ${completedTurnId}, ${"completed-message"}, ${"completed"},
+            ${"2026-11-27T23:10:00.000Z"}, ${"2026-11-27T23:10:01.000Z"},
+            ${"2026-11-27T23:15:00.000Z"}, ${"[]"}
+          )
+      `;
+
+      const settledIndex = yield* snapshotQuery.getThreadSyncExportIndex!();
+      assert.equal(settledIndex.threads.find((thread) => thread.id === threadId)?.active, false);
+
+      yield* sql`
+        INSERT INTO projection_turns (
+          thread_id, turn_id, pending_message_id, state, requested_at,
+          started_at, completed_at, checkpoint_files_json
+        ) VALUES (
+          ${threadId}, ${null}, ${"new-pending-message"}, ${"pending"},
+          ${"2026-11-27T23:16:00.000Z"}, ${null}, ${null}, ${"[]"}
+        )
+      `;
+      const activeIndex = yield* snapshotQuery.getThreadSyncExportIndex!();
+      assert.equal(activeIndex.threads.find((thread) => thread.id === threadId)?.active, true);
+    }),
+  );
+
   it.effect("detaches missing turn messages from bounded sync exports", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
