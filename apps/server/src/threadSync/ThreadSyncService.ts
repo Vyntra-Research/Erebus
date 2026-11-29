@@ -345,6 +345,18 @@ export function resolveThreadSyncV2LocalRevision(input: {
   return threadSyncRevision({ formatVersion: 2, sourceKeyHash: descriptor.sourceKeyHash });
 }
 
+export function shouldApplyRemoteThreadSyncEntry(
+  decision: ThreadSyncThreeWayDecision,
+  strategy: string | undefined,
+): boolean {
+  return (
+    decision === "pull" ||
+    (decision === "push" && strategy === "use-remote") ||
+    (decision === "conflict" &&
+      (strategy === "use-remote" || strategy === "pull-remote" || strategy === "keep-both"))
+  );
+}
+
 /** Keep a durable sync mutation running if its WebSocket caller reconnects. */
 export function keepThreadSyncOperationAlive<A, E, R>(
   operation: Effect.Effect<A, E, R>,
@@ -3713,10 +3725,7 @@ export const make = Effect.gen(function* () {
         }
         const strategyKey = entry.localThreadId ?? entry.syncThreadId;
         const strategy = input.strategies.get(strategyKey);
-        const shouldPull =
-          entry.decision === "pull" ||
-          (entry.decision === "conflict" &&
-            (strategy === "use-remote" || strategy === "pull-remote" || strategy === "keep-both"));
+        const shouldPull = shouldApplyRemoteThreadSyncEntry(entry.decision, strategy);
         if (entry.decision === "conflict" && strategy === undefined) {
           return yield* syncError(
             input.pushMode ? "push" : "pull",
@@ -3984,10 +3993,7 @@ export const make = Effect.gen(function* () {
       }
       const strategyKey = entry.localThreadId ?? entry.syncThreadId;
       const strategy = input.strategies.get(strategyKey);
-      const shouldPull =
-        entry.decision === "pull" ||
-        (entry.decision === "conflict" &&
-          (strategy === "use-remote" || strategy === "pull-remote" || strategy === "keep-both"));
+      const shouldPull = shouldApplyRemoteThreadSyncEntry(entry.decision, strategy);
       if (entry.decision === "conflict" && strategy === undefined) {
         return yield* syncError(
           input.pushMode ? "push" : "pull",

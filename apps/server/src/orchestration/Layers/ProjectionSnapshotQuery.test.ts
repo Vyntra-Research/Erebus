@@ -3486,7 +3486,7 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
     }),
   );
 
-  it.effect("keeps local thread metadata out while preserving portable title updates", () =>
+  it.effect("keeps project moves and title updates in bounded sync exports", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const snapshotQuery = yield* ProjectionSnapshotQuery;
@@ -3540,25 +3540,32 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
           )
       `;
 
-      const createdSequence = yield* sql<{ readonly sequence: number }>`
+      const movedSequence = yield* sql<{ readonly sequence: number }>`
         SELECT sequence AS "sequence"
         FROM orchestration_events
-        WHERE event_id = ${EventId.make("event-thread-sync-local-link-created")}
+        WHERE event_id = ${EventId.make("event-thread-sync-local-link-moved")}
       `;
       const index = yield* snapshotQuery.getThreadSyncExportIndex!();
       const thread = index.threads.find((candidate) => candidate.id === threadId);
 
-      assert.equal(thread?.threadSequence, createdSequence[0]?.sequence);
+      assert.equal(thread?.threadSequence, movedSequence[0]?.sequence);
       assert.equal(thread?.updatedAt, createdAt);
       assert.equal(thread?.localUpdatedAt, linkedAt);
 
       const pageAfterLocalMove = yield* snapshotQuery.listThreadSyncExportTurnsPage!({
         threadId,
-        threadSequence: createdSequence[0]?.sequence ?? 0,
+        threadSequence: movedSequence[0]?.sequence ?? 0,
         after: null,
         limit: 1,
       });
       assert.deepEqual(pageAfterLocalMove, { rows: [], next: null });
+      const plansAfterLocalMove = yield* snapshotQuery.listThreadSyncExportPlansPage!({
+        threadId,
+        threadSequence: movedSequence[0]?.sequence ?? 0,
+        after: null,
+        limit: 1,
+      });
+      assert.deepEqual(plansAfterLocalMove, { rows: [], next: null });
 
       const renamedAt = "2026-10-18T01:02:00.000Z";
       yield* sql`
@@ -3604,14 +3611,19 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
       const threadAfterLocalMove = indexAfterLocalMove.threads.find(
         (candidate) => candidate.id === threadId,
       );
+      const clearedSequence = yield* sql<{ readonly sequence: number }>`
+        SELECT sequence AS "sequence"
+        FROM orchestration_events
+        WHERE event_id = ${EventId.make("event-thread-sync-local-link-cleared")}
+      `;
       const pageAfterRenameAndLocalMove = yield* snapshotQuery.listThreadSyncExportTurnsPage!({
         threadId,
-        threadSequence: renamedSequence[0]?.sequence ?? 0,
+        threadSequence: clearedSequence[0]?.sequence ?? 0,
         after: null,
         limit: 1,
       });
 
-      assert.equal(threadAfterLocalMove?.threadSequence, renamedSequence[0]?.sequence);
+      assert.equal(threadAfterLocalMove?.threadSequence, clearedSequence[0]?.sequence);
       assert.equal(threadAfterLocalMove?.updatedAt, renamedAt);
       assert.equal(threadAfterLocalMove?.localUpdatedAt, linkedAt);
       assert.deepEqual(pageAfterRenameAndLocalMove, { rows: [], next: null });

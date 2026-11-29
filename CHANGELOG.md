@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-beta.38 - 2026-11-29
+
+### Fixed
+
+- Keep the export sequence check consistent with project moves so Thread Sync can push a moved thread without a false stale-export error.
+- Allow an explicit `use-remote` Pull resolution to replace a thread that otherwise appears as a local-only change. Ordinary Pull keeps its existing behavior.
+
 ## 2.0.0-beta.37 - 2026-11-29
 
 ### Fixed

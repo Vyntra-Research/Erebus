@@ -4771,6 +4771,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         AND NOT (
           event_type = 'thread.meta-updated'
           AND json_type(payload_json, '$.title') IS NULL
+          AND json_type(payload_json, '$.projectId') IS NULL
         )
     `.pipe(
       Effect.flatMap((rows) => {
