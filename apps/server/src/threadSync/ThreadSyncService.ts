@@ -323,6 +323,7 @@ export function resolveThreadSyncV2LocalRevision(input: {
     readonly localThreadId: ThreadId;
     readonly sourceKeyHash: string;
     readonly threadSequence: number;
+    readonly syncProjectId: ThreadSyncProjectId | null;
   };
   readonly remote: ThreadSyncV2ThreadEntry | undefined;
   readonly importWatermark: ProjectionSnapshotQuery.ProjectionThreadSyncImportWatermark | undefined;
@@ -336,6 +337,7 @@ export function resolveThreadSyncV2LocalRevision(input: {
     binding?.baseRevision !== null &&
     binding?.baseRevision !== undefined &&
     importWatermark?.threadSequence === descriptor.threadSequence &&
+    binding.syncProjectId === descriptor.syncProjectId &&
     importWatermark.sourceRevision === binding.baseRevision
   ) {
     return binding.baseRevision;
@@ -819,6 +821,7 @@ export function countPendingPortableProjectChanges(input: {
 export function selectSynchronizedThreadProjectMoves(input: {
   readonly projectBindings: ReadonlyArray<ThreadSyncLocalProjectBinding>;
   readonly threadBindings: ReadonlyArray<ThreadSyncLocalThreadBinding>;
+  readonly eligibleThreadIds: ReadonlySet<ThreadId>;
   readonly localThreads: ReadonlyArray<{
     readonly id: ThreadId;
     readonly projectId: ProjectId | null;
@@ -836,6 +839,7 @@ export function selectSynchronizedThreadProjectMoves(input: {
   const threadsById = new Map(input.localThreads.map((thread) => [thread.id, thread] as const));
   return input.threadBindings.flatMap((binding) => {
     if (binding.syncProjectId === null) return [];
+    if (!input.eligibleThreadIds.has(binding.localThreadId)) return [];
     const thread = threadsById.get(binding.localThreadId);
     const projectId = projectBySyncId.get(binding.syncProjectId);
     return thread !== undefined &&
@@ -1153,11 +1157,9 @@ export function reconcileExportedThreadBindings(input: {
   return input.threads.flatMap((thread) => {
     const current = currentBindingsByLocal.get(thread.id);
     const syncProjectId =
-      current !== undefined
-        ? current.syncProjectId
-        : thread.projectId === null
-          ? null
-          : (input.syncProjectByLocal.get(thread.projectId) ?? null);
+      thread.projectId === null
+        ? null
+        : (input.syncProjectByLocal.get(thread.projectId) ?? current?.syncProjectId ?? null);
     if (current === undefined && thread.projectId !== null && syncProjectId === null) return [];
     return [
       {
@@ -1168,22 +1170,6 @@ export function reconcileExportedThreadBindings(input: {
       },
     ];
   });
-}
-
-export function restoreSynchronizedThreadProjectIdentity(input: {
-  readonly binding: ThreadSyncLocalThreadBinding;
-  readonly remote:
-    | {
-        readonly revision: ThreadSyncRevision;
-        readonly syncProjectId: ThreadSyncProjectId | null;
-      }
-    | undefined;
-}): ThreadSyncLocalThreadBinding {
-  return input.remote !== undefined &&
-    input.binding.baseRevision === input.remote.revision &&
-    input.binding.syncProjectId !== input.remote.syncProjectId
-    ? { ...input.binding, syncProjectId: input.remote.syncProjectId }
-    : input.binding;
 }
 
 export function analyzeThreadSyncState(input: {
@@ -1638,19 +1624,7 @@ export const make = Effect.gen(function* () {
     }
 
     const threadBindings = reconcileExportedThreadBindings({
-      existing: state.threadBindings.map((binding) => {
-        const remote = authoritativeThreads.get(binding.syncThreadId);
-        return restoreSynchronizedThreadProjectIdentity({
-          binding,
-          remote:
-            remote === undefined
-              ? undefined
-              : {
-                  revision: threadSyncRevision(remote),
-                  syncProjectId: remote.syncProjectId,
-                },
-        });
-      }),
+      existing: state.threadBindings,
       threads: snapshot.threads,
       syncProjectByLocal,
     });
@@ -1988,17 +1962,15 @@ export const make = Effect.gen(function* () {
     });
 
     const threadBindings = reconcileExportedThreadBindings({
-      existing: state.threadBindings.map((binding) =>
-        restoreSynchronizedThreadProjectIdentity({
-          binding,
-          remote: remote.threads.get(binding.syncThreadId),
-        }),
-      ),
+      existing: state.threadBindings,
       threads: index.threads,
       syncProjectByLocal: described.syncProjectByLocal,
     });
     const bindingsByLocalThread = new Map(
       threadBindings.map((binding) => [binding.localThreadId, binding] as const),
+    );
+    const stateBindingsBySyncId = new Map(
+      state.threadBindings.map((binding) => [binding.syncThreadId, binding] as const),
     );
     const syncThreadByLocal = new Map(
       threadBindings.map((binding) => [binding.localThreadId, binding.syncThreadId] as const),
@@ -2217,13 +2189,13 @@ export const make = Effect.gen(function* () {
       threadBindings.map((binding) => [binding.syncThreadId, binding] as const),
     );
     for (const [threadId, descriptor] of descriptors) {
-      const binding = bindingsBySyncId.get(threadId);
+      const binding = stateBindingsBySyncId.get(threadId) ?? bindingsBySyncId.get(threadId);
       const remoteEntry = remote.threads.get(threadId);
       revisions.set(
         threadId,
         resolveThreadSyncV2LocalRevision({
           binding,
-          descriptor,
+          descriptor: { ...descriptor, syncProjectId: descriptor.header.syncProjectId },
           remote: remoteEntry,
           importWatermark: importWatermarksByThread.get(descriptor.localThreadId),
         }),
@@ -2387,6 +2359,9 @@ export const make = Effect.gen(function* () {
     runState: ThreadSyncStatus["state"] = "idle",
     lastError: string | null = null,
   ): ThreadSyncV2Analysis => {
+    const priorBindings = new Map(
+      state.threadBindings.map((binding) => [binding.syncThreadId, binding] as const),
+    );
     const linkedState: ThreadSyncLocalState = {
       ...state,
       projectBindings: local.projectBindings,
@@ -2394,7 +2369,12 @@ export const make = Effect.gen(function* () {
         ...state.threadBindings.filter((binding) =>
           local.retiredSyncThreadIds.has(binding.syncThreadId),
         ),
-        ...local.threadBindings,
+        ...local.threadBindings.map((binding) => {
+          const prior = priorBindings.get(binding.syncThreadId);
+          return prior?.baseRevision === null || prior === undefined
+            ? binding
+            : { ...binding, syncProjectId: prior.syncProjectId };
+        }),
       ],
     };
     const result = analyzeThreadSyncV2State({
@@ -2411,10 +2391,17 @@ export const make = Effect.gen(function* () {
     );
     const reconciledState: ThreadSyncLocalState = {
       ...linkedState,
-      threadBindings: linkedState.threadBindings.map((binding) => ({
-        ...binding,
-        baseRevision: converged.get(binding.syncThreadId) ?? binding.baseRevision,
-      })),
+      threadBindings: linkedState.threadBindings.map((binding) => {
+        const convergedRevision = converged.get(binding.syncThreadId);
+        const currentProject = local.descriptors.get(binding.syncThreadId)?.header.syncProjectId;
+        return {
+          ...binding,
+          baseRevision: convergedRevision ?? binding.baseRevision,
+          ...(convergedRevision !== undefined && currentProject !== undefined
+            ? { syncProjectId: currentProject }
+            : {}),
+        };
+      }),
     };
     return {
       ...result,
@@ -3499,6 +3486,7 @@ export const make = Effect.gen(function* () {
     function* (
       state: ThreadSyncLocalState,
       remoteProjects: ReadonlyMap<ThreadSyncProjectId, ThreadSyncProjectSnapshot>,
+      eligibleThreadIds?: ReadonlySet<ThreadId>,
     ): Effect.fn.Return<ThreadSyncLocalState, ThreadSyncError> {
       const getIndex = snapshotQuery.getThreadSyncExportIndex;
       if (getIndex === undefined) {
@@ -3620,6 +3608,7 @@ export const make = Effect.gen(function* () {
       for (const move of selectSynchronizedThreadProjectMoves({
         projectBindings: bindings,
         threadBindings: state.threadBindings,
+        eligibleThreadIds: eligibleThreadIds ?? new Set(index.threads.map((thread) => thread.id)),
         localThreads: index.threads,
       })) {
         const result = yield* Effect.result(
@@ -3662,6 +3651,14 @@ export const make = Effect.gen(function* () {
       const materializedState = yield* materializeRemoteProjects(
         input.analysis.state,
         input.remote.projects,
+        new Set(
+          input.analysis.entries.flatMap((entry) =>
+            entry.localThreadId !== null &&
+            (entry.decision === "unchanged" || entry.decision === "converged")
+              ? [entry.localThreadId]
+              : [],
+          ),
+        ),
       );
       const configuration = materializedState.configuration;
       if (configuration === null) {
