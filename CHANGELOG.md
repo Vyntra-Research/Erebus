@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.36 - 2026-11-29
+
+### Fixed
+
+- Recover the original synchronized folder binding during Pull when an imported local folder was later assigned a second, device-derived sync ID. Keep the local project and thread IDs unchanged, and continue rejecting bindings that still belong to a live remote folder or referenced local thread.
+
 ## 2.0.0-beta.35 - 2026-11-29
 
 ### Fixed
