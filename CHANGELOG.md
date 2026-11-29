@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0-beta.33 - 2026-11-28
+
+### Fixed
+
+- Keep thread sync v2 exports relationally valid when an interrupted provider turn retains a user or assistant message identifier whose message was never materialized.
+- Recover older v2 snapshots with orphan turn message references by preserving the turn and detaching only the missing relationship. Valid message roles and proposed-plan references remain strictly checked.
+- Invalidate cached projection export generations after encoder fixes so corrected thread snapshots are republished without requiring a new conversation event.
+
 ## 2.0.0-beta.32 - 2026-11-28
 
 ### Fixed
