@@ -36,6 +36,7 @@ import {
   selectSynchronizedThreadProjectMoves,
   selectAutoLinkProject,
   selectPortableProjectDescriptor,
+  shouldApplyRemoteThreadSyncEntry,
   threadSyncAttachmentJournalMatchesImportedRecords,
   threadSyncImportCommandId,
   validateThreadSyncImportReferences,
@@ -44,6 +45,15 @@ import { emptyThreadSyncLocalState, type ThreadSyncLocalState } from "./ThreadSy
 
 const decodeProject = Schema.decodeUnknownSync(ThreadSyncProjectSnapshot);
 const decodeThread = Schema.decodeUnknownSync(ThreadSyncThreadSnapshot);
+
+describe("explicit remote resolution", () => {
+  it("replaces a locally changed thread only when use-remote is selected", () => {
+    expect(shouldApplyRemoteThreadSyncEntry("push", undefined)).toBe(false);
+    expect(shouldApplyRemoteThreadSyncEntry("push", "use-remote")).toBe(true);
+    expect(shouldApplyRemoteThreadSyncEntry("push", "keep-both")).toBe(false);
+    expect(shouldApplyRemoteThreadSyncEntry("conflict", "use-remote")).toBe(true);
+  });
+});
 
 function makeProject(input: {
   readonly syncProjectId?: string;
