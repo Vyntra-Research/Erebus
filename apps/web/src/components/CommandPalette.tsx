@@ -638,6 +638,9 @@ function OpenCommandPaletteDialog(props: {
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
     null,
   );
+  const [emptyFolderEnvironmentId, setEmptyFolderEnvironmentId] = useState<EnvironmentId | null>(
+    null,
+  );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
   const [isRemoteProjectLookingUp, setIsRemoteProjectLookingUp] = useState(false);
@@ -683,7 +686,9 @@ function OpenCommandPaletteDialog(props: {
         getId: getProjectOrderKey,
         getPreferenceIds: (project) => [
           getProjectOrderKey(project),
-          legacyProjectCwdPreferenceKey(project.workspaceRoot),
+          ...(project.workspaceRoot === null
+            ? []
+            : [legacyProjectCwdPreferenceKey(project.workspaceRoot)]),
         ],
       }),
     [projectOrder, projects],
@@ -865,7 +870,9 @@ function OpenCommandPaletteDialog(props: {
 
   const projectCwdById = useMemo(
     () =>
-      new Map<ProjectId, string>(projects.map((project) => [project.id, project.workspaceRoot])),
+      new Map<ProjectId, string | null>(
+        projects.map((project) => [project.id, project.workspaceRoot]),
+      ),
     [projects],
   );
   const projectFaviconPathById = useMemo(
@@ -1012,7 +1019,10 @@ function OpenCommandPaletteDialog(props: {
         searchTerms: (project) => {
           const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
           return (
-            group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ?? []
+            group?.memberProjects.flatMap((member) => [
+              member.title,
+              ...(member.workspaceRoot === null ? [] : [member.workspaceRoot]),
+            ]) ?? []
           );
         },
         icon: projectFavicon,
@@ -1031,8 +1041,10 @@ function OpenCommandPaletteDialog(props: {
             const group = projectGroupByTargetKey.get(`${project.environmentId}:${project.id}`);
             const location = projectEnvironmentLocationById.get(project.environmentId);
             return [
-              ...(group?.memberProjects.flatMap((member) => [member.title, member.workspaceRoot]) ??
-                []),
+              ...(group?.memberProjects.flatMap((member) => [
+                member.title,
+                ...(member.workspaceRoot === null ? [] : [member.workspaceRoot]),
+              ]) ?? []),
               ...(location ? [location.label] : []),
             ];
           },
@@ -1185,6 +1197,7 @@ function OpenCommandPaletteDialog(props: {
   function popView(): void {
     browseNavigation.invalidate();
     setAddProjectCloneFlow(null);
+    setEmptyFolderEnvironmentId(null);
     if (viewStack.length <= 1) {
       setAddProjectEnvironmentId(null);
     }
@@ -1221,6 +1234,7 @@ function OpenCommandPaletteDialog(props: {
         () => {
           setAddProjectEnvironmentId(environmentId);
           setAddProjectCloneFlow(null);
+          setEmptyFolderEnvironmentId(null);
           pushPaletteView(view);
         },
       );
@@ -1237,11 +1251,25 @@ function OpenCommandPaletteDialog(props: {
   const startAddProjectClone = useCallback(
     (environmentId: EnvironmentId, source: AddProjectRemoteSource): void => {
       setAddProjectEnvironmentId(environmentId);
+      setEmptyFolderEnvironmentId(null);
       setAddProjectCloneFlow({ step: "repository", environmentId, source });
       pushPaletteView({
         addonIcon: remoteProjectSourceIcon(source, ADDON_ICON_CLASS),
         groups: [],
         initialQuery: "",
+      });
+    },
+    [pushPaletteView],
+  );
+
+  const startEmptyProjectFolder = useCallback(
+    (environmentId: EnvironmentId): void => {
+      setAddProjectEnvironmentId(environmentId);
+      setAddProjectCloneFlow(null);
+      setEmptyFolderEnvironmentId(environmentId);
+      pushPaletteView({
+        addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
+        groups: [],
       });
     },
     [pushPaletteView],
@@ -1268,6 +1296,18 @@ function OpenCommandPaletteDialog(props: {
           keepOpen: true,
           run: async () => {
             await startAddProjectBrowse(environmentId);
+          },
+        },
+        {
+          kind: "action",
+          value: `action:add-project:${environmentId}:empty`,
+          searchTerms: ["empty", "folder", "organize", "organization"],
+          title: "Empty folder",
+          description: "Organize threads without linking a local folder",
+          icon: <FolderIcon className={ITEM_ICON_CLASS} />,
+          keepOpen: true,
+          run: async () => {
+            startEmptyProjectFolder(environmentId);
           },
         },
       ];
@@ -1343,7 +1383,12 @@ function OpenCommandPaletteDialog(props: {
 
       return [{ value: `sources:${environmentId}`, label: "Sources", items: sourceItems }];
     },
-    [openSourceControlSettings, startAddProjectBrowse, startAddProjectClone],
+    [
+      openSourceControlSettings,
+      startAddProjectBrowse,
+      startAddProjectClone,
+      startEmptyProjectFolder,
+    ],
   );
 
   const startAddProjectSourceSelection = useCallback(
@@ -1458,6 +1503,7 @@ function OpenCommandPaletteDialog(props: {
     clearOpenIntent();
     browseNavigation.invalidate();
     setAddProjectCloneFlow(null);
+    setEmptyFolderEnvironmentId(null);
     setViewStack([]);
     setQuery("");
     const currentPrefix =
@@ -1861,6 +1907,61 @@ function OpenCommandPaletteDialog(props: {
     ],
   );
 
+  const submitEmptyProjectFolder = useCallback(async () => {
+    if (emptyFolderEnvironmentId === null) return;
+    const title = query.trim();
+    if (title.length === 0) return;
+    const environment = environments.find(
+      (candidate) => candidate.environmentId === emptyFolderEnvironmentId,
+    );
+    if (!canCreateProjectInEnvironment(environment?.connection.phase)) {
+      toastManager.add({
+        type: "error",
+        title: "Environment unavailable",
+        description: `${environment?.label ?? "The selected environment"} is not connected.`,
+      });
+      return;
+    }
+    const targetEnvironmentProviders =
+      environment?.serverConfig?.providers ??
+      (emptyFolderEnvironmentId === primaryEnvironmentId ? providers : []);
+    const result = await createProject({
+      environmentId: emptyFolderEnvironmentId,
+      input: {
+        projectId: newProjectId(),
+        title,
+        workspaceRoot: null,
+        createWorkspaceRootIfMissing: false,
+        defaultModelSelection: resolveDefaultProviderModelSelection(
+          targetEnvironmentProviders,
+          null,
+        ),
+      },
+    });
+    if (result._tag === "Failure") {
+      if (isAtomCommandInterrupted(result)) return;
+      const error = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: "Failed to create folder",
+          description: error instanceof Error ? error.message : "An error occurred.",
+        }),
+      );
+      return;
+    }
+    toastManager.add({ type: "success", title: `Created “${title}”` });
+    setOpen(false);
+  }, [
+    createProject,
+    emptyFolderEnvironmentId,
+    environments,
+    primaryEnvironmentId,
+    providers,
+    query,
+    setOpen,
+  ]);
+
   function getDefaultCloneParentPath(environmentId: EnvironmentId): string {
     return getAddProjectInitialQueryForEnvironment(environmentId);
   }
@@ -2091,7 +2192,9 @@ function OpenCommandPaletteDialog(props: {
   }, [addProjectCloneFlow]);
 
   let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
-  if (addProjectCloneFlow?.step === "repository") {
+  if (emptyFolderEnvironmentId !== null) {
+    displayedGroups = [];
+  } else if (addProjectCloneFlow?.step === "repository") {
     displayedGroups = [];
   } else if (addProjectCloneFlow?.step === "confirm") {
     displayedGroups = relativePathNeedsActiveProject ? [] : cloneDestinationBrowseGroups;
@@ -2100,8 +2203,10 @@ function OpenCommandPaletteDialog(props: {
   }
 
   const inputPlaceholder =
-    remoteProjectInputPlaceholder(addProjectCloneFlow) ??
-    getCommandPaletteInputPlaceholder(paletteMode);
+    emptyFolderEnvironmentId !== null
+      ? "Name this project folder"
+      : (remoteProjectInputPlaceholder(addProjectCloneFlow) ??
+        getCommandPaletteInputPlaceholder(paletteMode));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
   const hasHighlightedBrowseItem = highlightedItemValue?.startsWith("browse:") ?? false;
   const canSubmitBrowsePath =
@@ -2192,6 +2297,12 @@ function OpenCommandPaletteDialog(props: {
         executeItem(matchingItem);
         return;
       }
+    }
+
+    if (emptyFolderEnvironmentId !== null && event.key === "Enter") {
+      event.preventDefault();
+      void submitEmptyProjectFolder();
+      return;
     }
 
     if (addProjectCloneFlow?.step === "repository" && event.key === "Enter") {
@@ -2358,7 +2469,30 @@ function OpenCommandPaletteDialog(props: {
   ]);
 
   const inputAccessory =
-    addProjectCloneFlow?.step === "repository" ? (
+    emptyFolderEnvironmentId !== null ? (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="outline"
+              size="xs"
+              tabIndex={-1}
+              className="absolute inset-e-2.5 top-1/2 gap-1.5 pe-1 ps-2 -translate-y-1/2"
+              aria-label="Create folder (Enter)"
+              disabled={query.trim().length === 0}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => void submitEmptyProjectFolder()}
+            />
+          }
+        >
+          <span>Create</span>
+          <KbdGroup className="pointer-events-none -me-0.5 items-center gap-1">
+            <Kbd>Enter</Kbd>
+          </KbdGroup>
+        </TooltipTrigger>
+        <TooltipPopup side="top">Create folder (Enter)</TooltipPopup>
+      </Tooltip>
+    ) : addProjectCloneFlow?.step === "repository" ? (
       <Tooltip>
         <TooltipTrigger
           render={
@@ -2462,14 +2596,16 @@ function OpenCommandPaletteDialog(props: {
         // The submit button is absolutely positioned over the field, so the
         // inner input must reserve enough room for the full action label.
         className:
-          addProjectCloneFlow?.step === "repository"
-            ? "*:data-[slot=autocomplete-input]:pe-32!"
-            : isBrowsing
-              ? browseInputEndPaddingClass({
-                  willCreateProjectPath,
-                  hasHighlightedBrowseItem,
-                })
-              : undefined,
+          emptyFolderEnvironmentId !== null
+            ? "*:data-[slot=autocomplete-input]:pe-28!"
+            : addProjectCloneFlow?.step === "repository"
+              ? "*:data-[slot=autocomplete-input]:pe-32!"
+              : isBrowsing
+                ? browseInputEndPaddingClass({
+                    willCreateProjectPath,
+                    hasHighlightedBrowseItem,
+                  })
+                : undefined,
         placeholder: inputPlaceholder,
         wrapperClassName: isSubmenu
           ? "[&_[data-slot=autocomplete-start-addon]]:pointer-events-auto"
@@ -2521,24 +2657,27 @@ function OpenCommandPaletteDialog(props: {
         isActionsOnly={isActionsOnly}
         keybindings={keybindings}
         onExecuteItem={executeItem}
-        {...(addProjectCloneFlow?.step === "repository"
-          ? {
-              emptyStateMessage:
-                addProjectCloneFlow.source === "url"
-                  ? "Enter a Git clone URL and press Enter to continue."
-                  : "Enter a repository path and press Enter to look it up.",
-            }
-          : addProjectCloneFlow?.step === "confirm"
-            ? { emptyStateMessage: "Choose a destination path and press Enter to clone." }
-            : relativePathNeedsActiveProject
-              ? { emptyStateMessage: "Relative paths require an active project." }
-              : willCreateProjectPath
-                ? {
-                    emptyStateMessage: "Press Enter to create this folder and add it as a project.",
-                  }
-                : threadSearch.isPending
-                  ? { emptyStateMessage: "Searching thread messages…" }
-                  : {})}
+        {...(emptyFolderEnvironmentId !== null
+          ? { emptyStateMessage: "Enter a name and press Enter to create the folder." }
+          : addProjectCloneFlow?.step === "repository"
+            ? {
+                emptyStateMessage:
+                  addProjectCloneFlow.source === "url"
+                    ? "Enter a Git clone URL and press Enter to continue."
+                    : "Enter a repository path and press Enter to look it up.",
+              }
+            : addProjectCloneFlow?.step === "confirm"
+              ? { emptyStateMessage: "Choose a destination path and press Enter to clone." }
+              : relativePathNeedsActiveProject
+                ? { emptyStateMessage: "Relative paths require an active project." }
+                : willCreateProjectPath
+                  ? {
+                      emptyStateMessage:
+                        "Press Enter to create this folder and add it as a project.",
+                    }
+                  : threadSearch.isPending
+                    ? { emptyStateMessage: "Searching thread messages…" }
+                    : {})}
       />
     </CommandPaletteContent>
   );

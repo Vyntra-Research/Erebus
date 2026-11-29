@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0-beta.34 - 2026-11-29
+
+### Added
+
+- Create project folders that organize threads without requiring a local filesystem path, then link, change, or remove the device-local workspace from the project menu or Project Settings.
+- Synchronize portable project identities, names, empty folders, and thread membership while keeping each device's local workspace path private and optional.
+
+### Changed
+
+- Reassociate previously standalone imported threads when their synchronized project arrives, while deferring project moves for running or archived threads until they are safe to apply.
+- Treat Git, worktrees, pull requests, checkpoints, and project actions as local-workspace capabilities instead of requirements for every project.
+
 ## 2.0.0-beta.33 - 2026-11-28
 
 ### Fixed

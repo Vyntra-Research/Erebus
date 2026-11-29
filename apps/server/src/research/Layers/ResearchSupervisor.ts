@@ -80,7 +80,7 @@ const makeResearchSupervisor = Effect.gen(function* () {
         .getProjectShellById(thread.projectId)
         .pipe(Effect.map(Option.getOrNull));
       if (!project) return null;
-      return { thread, cwd: project.workspaceRoot };
+      if (project.workspaceRoot !== null) return { thread, cwd: project.workspaceRoot };
     }
     return {
       thread,

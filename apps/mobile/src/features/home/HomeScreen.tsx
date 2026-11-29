@@ -409,7 +409,7 @@ export function HomeScreen(props: HomeScreenProps) {
   );
 
   const projectCwdByKey = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<string, string | null>();
     for (const project of props.projects) {
       map.set(scopedProjectKey(project.environmentId, project.id), project.workspaceRoot);
     }

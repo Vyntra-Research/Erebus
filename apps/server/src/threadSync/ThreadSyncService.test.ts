@@ -18,8 +18,10 @@ import {
   analyzeThreadSyncV2State,
   analyzeThreadSyncState,
   buildThreadSyncImportReferenceMaps,
+  countPendingPortableProjectChanges,
   deriveKeepBothThreadIds,
   isPortablePrimaryThreadForSync,
+  isPortableThreadDeletionTombstone,
   keepThreadSyncOperationAlive,
   portableRepositoryIdentity,
   pruneDanglingPortableCoagents,
@@ -32,6 +34,7 @@ import {
   resolveImportedCoagentParent,
   sanitizeThreadSyncRemoteUrl,
   selectRetainedRemoteThreads,
+  selectSynchronizedThreadProjectMoves,
   selectAutoLinkProject,
   selectPortableProjectDescriptor,
   threadSyncAttachmentJournalMatchesImportedRecords,
@@ -48,6 +51,7 @@ function makeProject(input: {
   readonly title?: string;
   readonly canonicalKey?: string;
   readonly relativePath?: string;
+  readonly updatedAt?: string;
 }) {
   return decodeProject({
     formatVersion: 1,
@@ -70,7 +74,7 @@ function makeProject(input: {
           },
     repositoryRelativePath: input.relativePath ?? null,
     createdAt: "2026-10-11T12:00:00.000Z",
-    updatedAt: "2026-10-11T12:00:00.000Z",
+    updatedAt: input.updatedAt ?? "2026-10-11T12:00:00.000Z",
     deletedAt: null,
   });
 }
@@ -181,6 +185,36 @@ describe("thread sync eligibility", () => {
         },
       }),
     ).toBe(true);
+  });
+
+  it("keeps an archived deletion as an explicit tombstone instead of retiring it", () => {
+    const syncThreadId = ThreadId.make("deleted-and-archived");
+    const localThreadId = ThreadId.make("local-deleted-and-archived");
+    const deletedThread = {
+      id: localThreadId,
+      coagent: null,
+      lifecycle: {
+        archivedAt: "2026-10-17T23:29:00.000Z",
+        settledAt: "2026-10-17T23:28:00.000Z",
+        deletedAt: "2026-10-17T23:30:00.000Z",
+      },
+    };
+
+    expect(isPortableThreadDeletionTombstone(deletedThread)).toBe(true);
+    expect(
+      resolveRetiredSyncThreadIds({
+        threadBindings: [
+          {
+            syncThreadId,
+            localThreadId,
+            syncProjectId: null,
+            baseRevision: "remote-revision" as never,
+          },
+        ],
+        localThreads: [deletedThread],
+        remoteThreadIds: [syncThreadId],
+      }).size,
+    ).toBe(0);
   });
 
   it("removes retired and replaced threads while preserving unrelated remote threads", () => {
@@ -402,7 +436,7 @@ describe("ThreadSyncService state analysis", () => {
     ]);
   });
 
-  it("requests relinking only for projects that still contain active primary threads", () => {
+  it("offers every portable folder for optional local linking, including empty folders", () => {
     const staleProject = makeProject({ syncProjectId: "stale-project", title: "Stale" });
     const activeProject = makeProject({ syncProjectId: "active-project", title: "Active" });
     const activeThreadId = ThreadId.make("active-thread");
@@ -456,6 +490,7 @@ describe("ThreadSyncService state analysis", () => {
     } as never);
 
     expect(analysis.status.unlinkedProjects.map((entry) => entry.project.syncProjectId)).toEqual([
+      staleProject.syncProjectId,
       activeProject.syncProjectId,
     ]);
 
@@ -470,7 +505,9 @@ describe("ThreadSyncService state analysis", () => {
       state: { ...state, projectBindings: [binding] },
     } as never);
 
-    expect(boundAnalysis.status.unlinkedProjects).toEqual([]);
+    expect(
+      boundAnalysis.status.unlinkedProjects.map((entry) => entry.project.syncProjectId),
+    ).toEqual([staleProject.syncProjectId]);
   });
 
   it("keeps a local-only standalone thread eligible for push", () => {
@@ -545,7 +582,7 @@ describe("ThreadSyncService state analysis", () => {
     };
     const local = {
       index: { projects: [], threads: [] },
-      projects: new Map(),
+      projects: new Map([[project.syncProjectId, project]]),
       descriptors: new Map(),
       revisions: new Map(),
       sources: new Map(),
@@ -612,7 +649,7 @@ describe("ThreadSyncService state analysis", () => {
     const analysis = analyzeThreadSyncV2State({
       local: {
         index: { projects: [], threads: [archivedLocalThread] },
-        projects: new Map(),
+        projects: new Map([[project.syncProjectId, project]]),
         descriptors: new Map(),
         revisions: new Map(),
         sources: new Map(),
@@ -821,6 +858,137 @@ describe("selectPortableProjectDescriptor", () => {
 
     expect(selectPortableProjectDescriptor({ local: firstHost, remote })).toEqual(remote);
     expect(selectPortableProjectDescriptor({ local: secondHost, remote })).toEqual(remote);
+  });
+
+  it("publishes a newer portable title without erasing repository identity on an unlinked host", () => {
+    const remote = makeProject({
+      syncProjectId: "portable-project",
+      title: "Old title",
+      canonicalKey: "repository-stable",
+      relativePath: "packages/app",
+      updatedAt: "2026-10-11T12:00:00.000Z",
+    });
+    const renamedOnUnlinkedHost = makeProject({
+      syncProjectId: "portable-project",
+      title: "New title",
+      updatedAt: "2026-10-11T13:00:00.000Z",
+    });
+
+    expect(selectPortableProjectDescriptor({ local: renamedOnUnlinkedHost, remote })).toMatchObject(
+      {
+        title: "New title",
+        repositoryIdentity: remote.repositoryIdentity,
+        repositoryRelativePath: "packages/app",
+        updatedAt: "2026-10-11T13:00:00.000Z",
+      },
+    );
+  });
+});
+
+describe("countPendingPortableProjectChanges", () => {
+  it("makes empty folders and newer names actionable without treating host links as changes", () => {
+    const localOnly = makeProject({ syncProjectId: "local-only", title: "Local only" });
+    const remoteOnly = makeProject({ syncProjectId: "remote-only", title: "Remote only" });
+    const remoteRenamed = makeProject({
+      syncProjectId: "remote-renamed",
+      title: "New remote title",
+      updatedAt: "2026-10-11T13:00:00.000Z",
+    });
+    const staleLocalName = makeProject({
+      syncProjectId: "remote-renamed",
+      title: "Old local title",
+    });
+    const sameTitleLocal = makeProject({
+      syncProjectId: "same-title",
+      title: "Same title",
+      updatedAt: "2026-10-11T14:00:00.000Z",
+    });
+    const sameTitleRemote = makeProject({
+      syncProjectId: "same-title",
+      title: "Same title",
+      canonicalKey: "repository-stable",
+    });
+
+    expect(
+      countPendingPortableProjectChanges({
+        local: new Map([
+          [localOnly.syncProjectId, localOnly],
+          [staleLocalName.syncProjectId, staleLocalName],
+          [sameTitleLocal.syncProjectId, sameTitleLocal],
+        ]),
+        remote: new Map([
+          [remoteOnly.syncProjectId, remoteOnly],
+          [remoteRenamed.syncProjectId, remoteRenamed],
+          [sameTitleRemote.syncProjectId, sameTitleRemote],
+        ]),
+      }),
+    ).toEqual({ pull: 2, push: 1 });
+  });
+});
+
+describe("selectSynchronizedThreadProjectMoves", () => {
+  it("reattaches an earlier standalone import after its portable folder is materialized", () => {
+    const syncProjectId = "portable-project" as ThreadSyncProjectId;
+    const projectId = "local-project" as ProjectId;
+    const threadId = ThreadId.make("local-thread");
+
+    expect(
+      selectSynchronizedThreadProjectMoves({
+        projectBindings: [
+          {
+            syncProjectId,
+            projectId,
+            linkedAt: "2026-10-11T12:00:00.000Z",
+          },
+        ],
+        threadBindings: [
+          {
+            syncThreadId: ThreadId.make("sync-thread"),
+            localThreadId: threadId,
+            syncProjectId,
+            baseRevision: "remote-revision" as never,
+          },
+        ],
+        localThreads: [
+          {
+            id: threadId,
+            projectId: null,
+            coagent: null,
+            active: false,
+            lifecycle: { archivedAt: null, deletedAt: null },
+          },
+        ],
+      }),
+    ).toEqual([{ threadId, projectId }]);
+
+    expect(
+      selectSynchronizedThreadProjectMoves({
+        projectBindings: [
+          {
+            syncProjectId,
+            projectId,
+            linkedAt: "2026-10-11T12:00:00.000Z",
+          },
+        ],
+        threadBindings: [
+          {
+            syncThreadId: ThreadId.make("sync-thread"),
+            localThreadId: threadId,
+            syncProjectId,
+            baseRevision: "remote-revision" as never,
+          },
+        ],
+        localThreads: [
+          {
+            id: threadId,
+            projectId: null,
+            coagent: null,
+            active: true,
+            lifecycle: { archivedAt: null, deletedAt: null },
+          },
+        ],
+      }),
+    ).toEqual([]);
   });
 });
 

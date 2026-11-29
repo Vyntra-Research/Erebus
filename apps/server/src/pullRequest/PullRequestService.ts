@@ -201,8 +201,10 @@ const ACTION_ACCESS_REFUSALS: Record<PullRequestAction, string> = {
 const REVIEWER_REQUEST_REFUSAL = "You need write access on this repository to ask for a review.";
 
 /** A project this page can read: its remote is on a host with an implementation. */
+type LinkedProject = OrchestrationProjectShell & { readonly workspaceRoot: string };
+
 interface SupportedProject {
-  readonly project: OrchestrationProjectShell;
+  readonly project: LinkedProject;
   readonly api: PullRequestProviderApi;
   readonly repository: string;
   /** The host the repository lives on, which is the account boundary rather than the kind. */
@@ -495,13 +497,15 @@ export const make = Effect.gen(function* () {
     filter: Pick<PullRequestListInput, "projectId" | "host">,
   ) => {
     type RefinementCandidate = {
-      readonly project: OrchestrationProjectShell;
+      readonly project: LinkedProject;
       readonly provider: SourceControlProviderInfo;
       readonly remoteName: string;
       readonly remoteUrl: string;
     };
     const refinements = new Map<string, RefinementCandidate[]>();
     for (const project of projects) {
+      if (project.workspaceRoot === null) continue;
+      const linkedProject: LinkedProject = { ...project, workspaceRoot: project.workspaceRoot };
       if (filter.projectId !== undefined && project.id !== filter.projectId) continue;
       const identity = project.repositoryIdentity;
       if (identity?.provider !== "unknown" || repositoryIdentityOf(project) === null) continue;
@@ -515,7 +519,7 @@ export const make = Effect.gen(function* () {
       const provider = detectSourceControlProviderFromRemoteUrl(remoteUrl);
       if (provider !== null) {
         const candidates = refinements.get(provider.baseUrl);
-        const candidate = { project, provider, remoteName, remoteUrl };
+        const candidate = { project: linkedProject, provider, remoteName, remoteUrl };
         if (candidates === undefined) refinements.set(provider.baseUrl, [candidate]);
         else candidates.push(candidate);
       }
@@ -574,6 +578,8 @@ export const make = Effect.gen(function* () {
         const viewerRoots = new Map<string, string[]>();
         const seen = new Set<string>();
         for (const project of snapshot.projects) {
+          if (project.workspaceRoot === null) continue;
+          const linkedProject: LinkedProject = { ...project, workspaceRoot: project.workspaceRoot };
           if (filter.projectId !== undefined && project.id !== filter.projectId) continue;
           if (filter.projectIds !== undefined && !filter.projectIds.includes(project.id)) continue;
           const identity = project.repositoryIdentity;
@@ -607,7 +613,7 @@ export const make = Effect.gen(function* () {
             continue;
           }
           supported.push({
-            project,
+            project: linkedProject,
             api: withRateLimitBackoff(api, host, rateLimits),
             repository,
             host,

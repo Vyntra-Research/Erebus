@@ -22,11 +22,28 @@ describe("canonicalizeClientCommandTimestamps", () => {
       title: "Clock-safe project",
       workspaceRoot: "/tmp/clock-safe-project",
       createdAt: clientCreatedAt,
+      updatedAt: clientCreatedAt,
     };
 
     expect(canonicalizeClientCommandTimestamps(command, serverReceivedAt)).toEqual({
       ...command,
       createdAt: serverReceivedAt,
+      updatedAt: serverReceivedAt,
+    });
+  });
+
+  it("does not let a client choose the portable project update clock", () => {
+    const command: ClientOrchestrationCommand = {
+      type: "project.meta.update",
+      commandId: CommandId.make("command-project-update"),
+      projectId: ProjectId.make("project-1"),
+      title: "Renamed project",
+      updatedAt: clientCreatedAt,
+    };
+
+    expect(canonicalizeClientCommandTimestamps(command, serverReceivedAt)).toEqual({
+      ...command,
+      updatedAt: serverReceivedAt,
     });
   });
 

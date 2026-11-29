@@ -253,6 +253,10 @@ function formatProjectMemberActionLabel(
     return member.title;
   }
 
+  if (member.workspaceRoot === null) {
+    return member.environmentLabel ? `${member.environmentLabel} — ${member.title}` : member.title;
+  }
+
   return member.environmentLabel
     ? `${member.environmentLabel} — ${member.workspaceRoot}`
     : member.workspaceRoot;
@@ -262,7 +266,9 @@ function projectExpansionPreferenceKeys(project: SidebarProjectSnapshot): string
   return [
     project.projectKey,
     ...project.memberProjects.map((member) => member.physicalProjectKey),
-    ...project.memberProjects.map((member) => legacyProjectCwdPreferenceKey(member.workspaceRoot)),
+    ...project.memberProjects.flatMap((member) =>
+      member.workspaceRoot === null ? [] : [legacyProjectCwdPreferenceKey(member.workspaceRoot)],
+    ),
   ];
 }
 
@@ -929,7 +935,7 @@ interface SidebarProjectThreadListProps {
   showEmptyThreadState: boolean;
   shouldShowThreadPanel: boolean;
   isThreadListExpanded: boolean;
-  projectCwd: string;
+  projectCwd: string | null;
   activeRouteThreadKey: string | null;
   openPullRequestsInRightPanel: boolean;
   threadJumpLabelByKey: ReadonlyMap<string, string>;
@@ -1158,6 +1164,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
   const updateProject = useAtomCommand(projectEnvironment.update, {
     reportFailure: false,
   });
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
@@ -1479,6 +1486,43 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
     [projectGroupingSettings.sidebarProjectGroupingOverrides],
   );
 
+  const updateProjectWorkspace = useCallback(
+    async (member: SidebarProjectGroupMember, action: "pick" | "unlink") => {
+      if (member.environmentId !== primaryEnvironmentId) {
+        toastManager.add({
+          type: "warning",
+          title: "Open this environment to change its local folder",
+          description: "Workspace links are machine-local and must be chosen on that machine.",
+        });
+        return;
+      }
+      let workspaceRoot: string | null = null;
+      if (action === "pick") {
+        const api = readLocalApi();
+        if (!api) return;
+        workspaceRoot = await api.dialogs.pickFolder(
+          member.workspaceRoot === null ? undefined : { initialPath: member.workspaceRoot },
+        );
+        if (workspaceRoot === null) return;
+      }
+      const result = await updateProject({
+        environmentId: member.environmentId,
+        input: { projectId: member.id, workspaceRoot },
+      });
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: action === "pick" ? "Failed to link local folder" : "Failed to unlink folder",
+            description: error instanceof Error ? error.message : "An error occurred.",
+          }),
+        );
+      }
+    },
+    [primaryEnvironmentId, updateProject],
+  );
+
   const removeProject = useCallback(
     async (member: SidebarProjectGroupMember, options: { force?: boolean } = {}) => {
       const memberProjectRef = scopeProjectRef(member.environmentId, member.id);
@@ -1607,7 +1651,9 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
                           `Remove project "${member.title}" and delete its ${latestProjectThreads.length} thread${
                             latestProjectThreads.length === 1 ? "" : "s"
                           }?`,
-                          `Path: ${member.workspaceRoot}`,
+                          ...(member.workspaceRoot === null
+                            ? []
+                            : [`Path: ${member.workspaceRoot}`]),
                           ...(member.environmentLabel
                             ? [`Environment: ${member.environmentLabel}`]
                             : []),
@@ -1617,7 +1663,9 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
                         ].join("\n")
                       : [
                           `Remove project "${member.title}"?`,
-                          `Path: ${member.workspaceRoot}`,
+                          ...(member.workspaceRoot === null
+                            ? []
+                            : [`Path: ${member.workspaceRoot}`]),
                           ...(member.environmentLabel
                             ? [`Environment: ${member.environmentLabel}`]
                             : []),
@@ -1668,7 +1716,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
 
       const message = [
         `Remove project "${member.title}"?`,
-        `Path: ${member.workspaceRoot}`,
+        ...(member.workspaceRoot === null ? [] : [`Path: ${member.workspaceRoot}`]),
         ...(member.environmentLabel ? [`Environment: ${member.environmentLabel}`] : []),
         "This removes only this project entry.",
       ].join("\n");
@@ -1706,7 +1754,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
 
         const actionHandlers = new Map<string, () => Promise<void> | void>();
         const makeLeaf = (
-          action: "rename" | "grouping" | "copy-path" | "delete",
+          action: "rename" | "workspace" | "unlink" | "grouping" | "copy-path" | "delete",
           member: SidebarProjectGroupMember,
           options?: {
             destructive?: boolean;
@@ -1719,11 +1767,17 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
               case "rename":
                 openProjectRenameDialog(member);
                 return;
+              case "workspace":
+                return updateProjectWorkspace(member, "pick");
+              case "unlink":
+                return updateProjectWorkspace(member, "unlink");
               case "grouping":
                 openProjectGroupingDialog(member);
                 return;
               case "copy-path":
-                copyPathToClipboard(member.workspaceRoot, { path: member.workspaceRoot });
+                if (member.workspaceRoot !== null) {
+                  copyPathToClipboard(member.workspaceRoot, { path: member.workspaceRoot });
+                }
                 return;
               case "delete":
                 return handleRemoveProject(member);
@@ -1739,7 +1793,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
         };
 
         const buildTargetedItem = (
-          action: "rename" | "grouping" | "copy-path" | "delete",
+          action: "rename" | "workspace" | "unlink" | "grouping" | "copy-path" | "delete",
           label: string,
           options?: {
             destructive?: boolean;
@@ -1774,6 +1828,15 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
         const clicked = await api.contextMenu.show(
           [
             buildTargetedItem("rename", "Rename"),
+            buildTargetedItem(
+              "workspace",
+              project.memberProjects.some((member) => member.workspaceRoot !== null)
+                ? "Change local folder…"
+                : "Link local folder…",
+            ),
+            ...(project.memberProjects.some((member) => member.workspaceRoot !== null)
+              ? [buildTargetedItem("unlink", "Unlink local folder")]
+              : []),
             {
               id: "archive-threads",
               label: `Archive threads (${visibleProjectThreads.length})`,
@@ -1785,7 +1848,9 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
                 ),
             },
             buildTargetedItem("grouping", "Group into..."),
-            buildTargetedItem("copy-path", "Copy Path"),
+            ...(project.memberProjects.some((member) => member.workspaceRoot !== null)
+              ? [buildTargetedItem("copy-path", "Copy Path")]
+              : []),
             buildTargetedItem("delete", "Delete folder", {
               destructive: true,
             }),
@@ -1812,6 +1877,7 @@ const SidebarProjectItem = memo(function SidebarProjectItem(props: SidebarProjec
       openProjectRenameDialog,
       project.groupedProjectCount,
       project.memberProjects,
+      updateProjectWorkspace,
       visibleProjectThreads,
     ],
   );
@@ -3257,7 +3323,9 @@ export default function LegacySidebar() {
       getId: getProjectOrderKey,
       getPreferenceIds: (project) => [
         getProjectOrderKey(project),
-        legacyProjectCwdPreferenceKey(project.workspaceRoot),
+        ...(project.workspaceRoot === null
+          ? []
+          : [legacyProjectCwdPreferenceKey(project.workspaceRoot)]),
       ],
     });
   }, [projectOrder, projects]);

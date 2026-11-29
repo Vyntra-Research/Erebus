@@ -19,11 +19,11 @@ This is a living glossary for Erebus. It explains what common terms mean in this
 
 #### Project
 
-The top-level workspace record in the app. In [the orchestration contracts][1], a project has a `workspaceRoot` and a title. It does not contain threads: `OrchestrationProject` and `OrchestrationThread` are separate arrays on the read model, and a project can have zero threads. See [workspace-layout.md][2].
+The top-level organizational record in the app. In [the orchestration contracts][1], a project has a title and an optional `workspaceRoot`. It does not contain threads: `OrchestrationProject` and `OrchestrationThread` are separate arrays on the read model, and a project can have zero threads. Project identity, title, and thread membership are portable; the local workspace link is machine-local. See [workspace-layout.md][2].
 
 #### Workspace root
 
-The root filesystem path for a project. In [the orchestration model][1], it is the base directory for branches and optional worktrees. See [workspace-layout.md][2].
+The optional machine-local filesystem path linked to a project. In [the orchestration model][1], a non-null `workspaceRoot` is the base directory for Git, terminal, project scripts, and optional worktrees. An unlinked project remains usable for organization and provider work, using a managed per-thread workspace where needed. See [workspace-layout.md][2].
 
 #### Worktree
 

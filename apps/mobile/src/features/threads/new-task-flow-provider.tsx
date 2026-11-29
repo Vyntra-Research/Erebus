@@ -300,7 +300,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
   const selectedRepositoryKey = selectedProject?.repositoryIdentity?.canonicalKey ?? null;
   // `|| null` (not `??`): a pending-task placeholder project can have an empty
   // workspaceRoot, and an "" basename would reject every real host below.
-  const selectedWorkspaceBasename = selectedProject?.workspaceRoot.split("/").at(-1) || null;
+  const selectedWorkspaceBasename = selectedProject?.workspaceRoot?.split("/").at(-1) || null;
   const selectedProjectTitle = selectedProject?.title ?? null;
   const environments = useMemo(() => {
     const seen = new Set<EnvironmentId>();
@@ -317,7 +317,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
         return projectKey === selectedRepositoryKey;
       }
       return (
-        project.workspaceRoot.split("/").at(-1) === selectedWorkspaceBasename ||
+        project.workspaceRoot?.split("/").at(-1) === selectedWorkspaceBasename ||
         (selectedProjectTitle !== null && project.title === selectedProjectTitle)
       );
     };
@@ -364,7 +364,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
   // uses for new draft threads: per-project setting, then the repo's
   // checked-in t3.json, then the server's configured default.
   const t3ProjectFileQuery = useEnvironmentQuery(
-    selectedProject !== null && selectedProject.workspaceRoot !== ""
+    selectedProject?.workspaceRoot
       ? projectEnvironment.readFile({
           environmentId: selectedProject.environmentId,
           input: { cwd: selectedProject.workspaceRoot, relativePath: T3_PROJECT_FILE_NAME },
@@ -376,11 +376,14 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
     if (t3ProjectFileData === null || t3ProjectFileData.truncated) return null;
     return parseT3ProjectFile(t3ProjectFileData.contents)?.defaultThreadEnvMode ?? null;
   }, [t3ProjectFileData]);
-  const defaultWorkspaceMode: WorkspaceMode = resolveDefaultThreadEnvMode({
-    projectSetting: selectedProject?.defaultThreadEnvMode,
-    projectFile: t3ProjectFileDefaultMode,
-    globalDefault: selectedEnvironmentServerConfig?.settings.defaultThreadEnvMode ?? "local",
-  });
+  const defaultWorkspaceMode: WorkspaceMode =
+    selectedProject?.workspaceRoot === null
+      ? "local"
+      : resolveDefaultThreadEnvMode({
+          projectSetting: selectedProject?.defaultThreadEnvMode,
+          projectFile: t3ProjectFileDefaultMode,
+          globalDefault: selectedEnvironmentServerConfig?.settings.defaultThreadEnvMode ?? "local",
+        });
   // While unsettled the resolved default is provisional. Nothing may write
   // it into the draft during that window (the auto-branch effect does), or
   // the frozen interim value beats the t3.json default once it loads.
@@ -610,7 +613,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
       // indexed) fall back to workspace basename, then title, so switching
       // computers still follows the same repo instead of resetting to
       // whatever project is first on the target machine.
-      const workspaceBasename = selectedProject?.workspaceRoot.split("/").at(-1) || null;
+      const workspaceBasename = selectedProject?.workspaceRoot?.split("/").at(-1) || null;
       const match =
         (repositoryKey !== null
           ? projectsOnTarget.find(
@@ -619,7 +622,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
           : undefined) ??
         (workspaceBasename !== null
           ? projectsOnTarget.find(
-              (project) => project.workspaceRoot.split("/").at(-1) === workspaceBasename,
+              (project) => project.workspaceRoot?.split("/").at(-1) === workspaceBasename,
             )
           : undefined) ??
         (selectedProject !== null
@@ -637,6 +640,9 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
         return;
       }
       if (!selectedProject) {
+        return;
+      }
+      if (mode === "worktree" && selectedProject.workspaceRoot === null) {
         return;
       }
       const localSelection = resolveNewTaskLocalWorkspaceSelection({
@@ -845,7 +851,10 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
       const workspaceSelection = draft.workspaceSelection;
       // Fall back to the resolved mode (server default) so queued tasks drain
       // with the same mode the composer displayed.
-      const mode = workspaceSelection?.mode ?? workspaceMode;
+      const mode =
+        selectedProject.workspaceRoot === null
+          ? "local"
+          : (workspaceSelection?.mode ?? workspaceMode);
       // When the selection is the stand-in built from the queued snapshot,
       // persist the original (possibly absent) snapshot values — the
       // stand-in's placeholder title/workspaceRoot must never be written back
@@ -875,7 +884,7 @@ export function NewTaskFlowProvider(props: React.PropsWithChildren) {
         creation: {
           projectId: selectedProject.id,
           ...(projectTitle !== undefined ? { projectTitle } : {}),
-          ...(projectCwd !== undefined ? { projectCwd } : {}),
+          ...(projectCwd == null ? {} : { projectCwd }),
           workspaceMode: mode,
           // Only an explicit picker choice, never the current checkout: a
           // queued local task drains days later against whatever is checked

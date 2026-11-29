@@ -18,7 +18,7 @@ import {
   type OrchestrationReadModel,
   type OrchestrationEvent,
   type OrchestrationThread,
-  type ProjectId,
+  ProjectId,
   type ThreadId,
   type ThreadSyncImportStageId,
   ThreadSyncError,
@@ -197,13 +197,22 @@ interface ThreadSyncEligibilityCandidate {
   };
 }
 
-/** Primary threads remain portable until the user archives or deletes them. */
+/** Active primary threads are portable conversation history. */
 export function isPortablePrimaryThreadForSync(thread: ThreadSyncEligibilityCandidate): boolean {
   return (
     thread.coagent === null &&
     thread.lifecycle.archivedAt === null &&
     thread.lifecycle.deletedAt === null
   );
+}
+
+/** A deletion remains portable so another host cannot resurrect the thread. */
+export function isPortableThreadDeletionTombstone(thread: ThreadSyncEligibilityCandidate): boolean {
+  return thread.coagent === null && thread.lifecycle.deletedAt !== null;
+}
+
+function isPortablePrimaryThreadOrDeletion(thread: ThreadSyncEligibilityCandidate): boolean {
+  return isPortablePrimaryThreadForSync(thread) || isPortableThreadDeletionTombstone(thread);
 }
 
 export function resolveRetiredSyncThreadIds(input: {
@@ -219,7 +228,7 @@ export function resolveRetiredSyncThreadIds(input: {
 
   for (const binding of input.threadBindings) {
     const localThread = localThreadsById.get(binding.localThreadId);
-    if (localThread === undefined || !isPortablePrimaryThreadForSync(localThread)) {
+    if (localThread === undefined || !isPortablePrimaryThreadOrDeletion(localThread)) {
       retired.add(binding.syncThreadId);
     }
   }
@@ -231,7 +240,7 @@ export function resolveRetiredSyncThreadIds(input: {
   for (const syncThreadId of input.remoteThreadIds) {
     if (boundSyncThreadIds.has(syncThreadId)) continue;
     const sameIdLocalThread = localThreadsById.get(syncThreadId);
-    if (sameIdLocalThread !== undefined && !isPortablePrimaryThreadForSync(sameIdLocalThread)) {
+    if (sameIdLocalThread !== undefined && !isPortablePrimaryThreadOrDeletion(sameIdLocalThread)) {
       retired.add(syncThreadId);
     }
   }
@@ -245,7 +254,7 @@ function portablePrimaryRemoteThreads(
   return new Map(
     [...repository.threads].filter(([threadId]) => {
       const manifest = repository.threadManifests.get(threadId);
-      return manifest !== undefined && isPortablePrimaryThreadForSync(manifest.header);
+      return manifest !== undefined && isPortablePrimaryThreadOrDeletion(manifest.header);
     }),
   );
 }
@@ -765,7 +774,80 @@ export function selectPortableProjectDescriptor(input: {
   readonly local: ThreadSyncProjectSnapshot;
   readonly remote: ThreadSyncProjectSnapshot | undefined;
 }): ThreadSyncProjectSnapshot {
-  return input.remote ?? input.local;
+  if (input.remote === undefined) return input.local;
+  if (input.local.title === input.remote.title) return input.remote;
+  if (input.local.updatedAt <= input.remote.updatedAt) return input.remote;
+  return {
+    ...input.remote,
+    title: input.local.title,
+    repositoryIdentity: input.local.repositoryIdentity ?? input.remote.repositoryIdentity,
+    repositoryRelativePath:
+      input.local.repositoryIdentity === null
+        ? input.remote.repositoryRelativePath
+        : input.local.repositoryRelativePath,
+    updatedAt: input.local.updatedAt,
+    deletedAt: input.local.deletedAt,
+  };
+}
+
+export function countPendingPortableProjectChanges(input: {
+  readonly local: ReadonlyMap<ThreadSyncProjectId, ThreadSyncProjectSnapshot>;
+  readonly remote: ReadonlyMap<ThreadSyncProjectId, ThreadSyncProjectSnapshot>;
+}): { readonly pull: number; readonly push: number } {
+  let pull = 0;
+  let push = 0;
+  const projectIds = new Set([...input.local.keys(), ...input.remote.keys()]);
+  for (const projectId of projectIds) {
+    const local = input.local.get(projectId);
+    const remote = input.remote.get(projectId);
+    if (remote !== undefined && remote.deletedAt !== null) continue;
+    if (local === undefined) {
+      if (remote !== undefined) pull += 1;
+      continue;
+    }
+    if (remote === undefined) {
+      push += 1;
+      continue;
+    }
+    if (local.title === remote.title) continue;
+    if (local.updatedAt > remote.updatedAt) push += 1;
+    else pull += 1;
+  }
+  return { pull, push };
+}
+
+export function selectSynchronizedThreadProjectMoves(input: {
+  readonly projectBindings: ReadonlyArray<ThreadSyncLocalProjectBinding>;
+  readonly threadBindings: ReadonlyArray<ThreadSyncLocalThreadBinding>;
+  readonly localThreads: ReadonlyArray<{
+    readonly id: ThreadId;
+    readonly projectId: ProjectId | null;
+    readonly coagent: unknown | null;
+    readonly active: boolean;
+    readonly lifecycle: {
+      readonly archivedAt: string | null;
+      readonly deletedAt: string | null;
+    };
+  }>;
+}): ReadonlyArray<{ readonly threadId: ThreadId; readonly projectId: ProjectId }> {
+  const projectBySyncId = new Map(
+    input.projectBindings.map((binding) => [binding.syncProjectId, binding.projectId] as const),
+  );
+  const threadsById = new Map(input.localThreads.map((thread) => [thread.id, thread] as const));
+  return input.threadBindings.flatMap((binding) => {
+    if (binding.syncProjectId === null) return [];
+    const thread = threadsById.get(binding.localThreadId);
+    const projectId = projectBySyncId.get(binding.syncProjectId);
+    return thread !== undefined &&
+      thread.coagent === null &&
+      !thread.active &&
+      thread.lifecycle.archivedAt === null &&
+      thread.lifecycle.deletedAt === null &&
+      projectId !== undefined &&
+      thread.projectId !== projectId
+      ? [{ threadId: thread.id, projectId }]
+      : [];
+  });
 }
 
 export function selectAutoLinkProject(
@@ -814,7 +896,7 @@ function portableProjectDescriptor(
   const repositoryIdentity =
     localRepositoryIdentity === null ? null : portableRepositoryIdentity(localRepositoryIdentity);
   let repositoryRelativePath: string | null = null;
-  if (repositoryIdentity !== null) {
+  if (repositoryIdentity !== null && project.workspaceRoot !== null) {
     const rootPath = localRepositoryIdentity?.rootPath ?? project.workspaceRoot;
     const relative = normalizeRelativePath(path.relative(rootPath, project.workspaceRoot));
     repositoryRelativePath =
@@ -1200,6 +1282,10 @@ export function analyzeThreadSyncState(input: {
       remoteRevision: entry.remoteRevision!,
     }));
   const activeEntries = entries.filter((entry) => !entry.active);
+  const projectChanges = countPendingPortableProjectChanges({
+    local: input.local.projects,
+    remote: input.remote.projects,
+  });
   const status: ThreadSyncStatus = {
     state: input.runState ?? "idle",
     configuration: publicThreadSyncConfiguration(input.state.configuration),
@@ -1211,8 +1297,10 @@ export function analyzeThreadSyncState(input: {
     ),
     remoteRevision: input.state.remoteRevision,
     lastFetchedAt: input.state.lastFetchedAt,
-    pendingPullCount: activeEntries.filter((entry) => entry.decision === "pull").length,
-    pendingPushCount: activeEntries.filter((entry) => entry.decision === "push").length,
+    pendingPullCount:
+      activeEntries.filter((entry) => entry.decision === "pull").length + projectChanges.pull,
+    pendingPushCount:
+      activeEntries.filter((entry) => entry.decision === "push").length + projectChanges.push,
     conflicts,
     unlinkedProjects,
     lastError: input.lastError ?? null,
@@ -1272,9 +1360,6 @@ export function analyzeThreadSyncV2State(input: {
   const projectBindings = new Map(
     input.local.projectBindings.map((binding) => [binding.syncProjectId, binding] as const),
   );
-  const eligibleRemoteProjectIds = new Set(
-    [...eligibleRemoteThreads.values()].map((thread) => thread.syncProjectId),
-  );
   const localProjectBindings = new Map(
     input.local.projectBindings.map(
       (binding) => [binding.syncProjectId, binding.projectId] as const,
@@ -1282,12 +1367,7 @@ export function analyzeThreadSyncV2State(input: {
   );
   const unlinkedProjects: ThreadSyncUnlinkedProject[] = [];
   for (const project of input.remote.projects.values()) {
-    if (
-      project.deletedAt !== null ||
-      !eligibleRemoteProjectIds.has(project.syncProjectId) ||
-      projectBindings.has(project.syncProjectId)
-    )
-      continue;
+    if (project.deletedAt !== null || projectBindings.has(project.syncProjectId)) continue;
     const repositoryMatches = [...input.local.projects.values()].filter(
       (candidate) =>
         project.repositoryIdentity !== null &&
@@ -1318,6 +1398,10 @@ export function analyzeThreadSyncV2State(input: {
   }
 
   const visibleEntries = entries.filter((entry) => !entry.active);
+  const projectChanges = countPendingPortableProjectChanges({
+    local: input.local.projects,
+    remote: input.remote.projects,
+  });
   const status: ThreadSyncStatus = {
     state: input.runState ?? "idle",
     configuration: publicThreadSyncConfiguration(input.state.configuration),
@@ -1329,8 +1413,10 @@ export function analyzeThreadSyncV2State(input: {
     ),
     remoteRevision: input.state.remoteRevision,
     lastFetchedAt: input.state.lastFetchedAt,
-    pendingPullCount: visibleEntries.filter((entry) => entry.decision === "pull").length,
-    pendingPushCount: visibleEntries.filter((entry) => entry.decision === "push").length,
+    pendingPullCount:
+      visibleEntries.filter((entry) => entry.decision === "pull").length + projectChanges.pull,
+    pendingPushCount:
+      visibleEntries.filter((entry) => entry.decision === "push").length + projectChanges.push,
     conflicts: visibleEntries
       .filter((entry) => entry.decision === "conflict" && entry.remoteRevision !== null)
       .map((entry) => ({
@@ -1547,13 +1633,7 @@ export const make = Effect.gen(function* () {
         );
       }
       projectBindings.push(descriptor.binding);
-      projects.set(
-        descriptor.snapshot.syncProjectId,
-        selectPortableProjectDescriptor({
-          local: descriptor.snapshot,
-          remote: authoritativeProjects.get(descriptor.snapshot.syncProjectId),
-        }),
-      );
+      projects.set(descriptor.snapshot.syncProjectId, descriptor.snapshot);
       syncProjectByLocal.set(project.id, descriptor.snapshot.syncProjectId);
     }
 
@@ -1839,21 +1919,17 @@ export const make = Effect.gen(function* () {
       localThreads: unfilteredIndex.threads,
       remoteThreadIds: remote.threads.keys(),
     });
-    const eligibleThreads = unfilteredIndex.threads.filter(isPortablePrimaryThreadForSync);
-    const eligibleRemoteProjectIds = new Set(
-      [...portablePrimaryRemoteThreads(remote).values()].map((thread) => thread.syncProjectId),
+    const boundLocalThreadIds = new Set(
+      state.threadBindings.map((binding) => binding.localThreadId),
     );
-    const eligibleProjectIds = new Set([
-      ...eligibleThreads.map((thread) => thread.projectId),
-      ...state.projectBindings
-        .filter((binding) => eligibleRemoteProjectIds.has(binding.syncProjectId))
-        .map((binding) => binding.projectId),
-    ]);
+    const eligibleThreads = unfilteredIndex.threads.filter(
+      (thread) =>
+        isPortablePrimaryThreadForSync(thread) ||
+        (boundLocalThreadIds.has(thread.id) && isPortableThreadDeletionTombstone(thread)),
+    );
     const index: ProjectionSnapshotQuery.ProjectionThreadSyncExportIndex = {
       ...unfilteredIndex,
-      projects: unfilteredIndex.projects.filter(
-        (project) => project.deletedAt === null && eligibleProjectIds.has(project.id),
-      ),
+      projects: unfilteredIndex.projects.filter((project) => project.deletedAt === null),
       threads: eligibleThreads,
     };
 
@@ -1872,13 +1948,7 @@ export const make = Effect.gen(function* () {
           );
         }
         nextBindings.push(descriptor.binding);
-        projects.set(
-          descriptor.snapshot.syncProjectId,
-          selectPortableProjectDescriptor({
-            local: descriptor.snapshot,
-            remote: authoritativeProjects.get(descriptor.snapshot.syncProjectId),
-          }),
-        );
+        projects.set(descriptor.snapshot.syncProjectId, descriptor.snapshot);
         syncProjectByLocal.set(project.id, descriptor.snapshot.syncProjectId);
       }
       return { bindings: nextBindings, projects, syncProjectByLocal };
@@ -3425,6 +3495,150 @@ export const make = Effect.gen(function* () {
       { skipStatusAnalysis: true },
     );
 
+  const materializeRemoteProjects = Effect.fn("ThreadSyncService.materializeRemoteProjects")(
+    function* (
+      state: ThreadSyncLocalState,
+      remoteProjects: ReadonlyMap<ThreadSyncProjectId, ThreadSyncProjectSnapshot>,
+    ): Effect.fn.Return<ThreadSyncLocalState, ThreadSyncError> {
+      const getIndex = snapshotQuery.getThreadSyncExportIndex;
+      if (getIndex === undefined) {
+        return yield* syncError(
+          "import",
+          "io-failed",
+          "The projection query does not support project materialization.",
+        );
+      }
+      const index = yield* getIndex().pipe(
+        Effect.mapError((cause) => syncError("import", "io-failed", String(cause))),
+      );
+      const projectsById = new Map(index.projects.map((project) => [project.id, project] as const));
+      const bindings = state.projectBindings.filter(
+        (binding) => projectsById.get(binding.projectId)?.deletedAt === null,
+      );
+      const boundLocalIds = new Set(bindings.map((binding) => binding.projectId));
+
+      for (const remoteProject of remoteProjects.values()) {
+        if (remoteProject.deletedAt !== null) {
+          continue;
+        }
+
+        const existingBinding = bindings.find(
+          (binding) => binding.syncProjectId === remoteProject.syncProjectId,
+        );
+        if (existingBinding !== undefined) {
+          const localProject = projectsById.get(existingBinding.projectId);
+          if (
+            localProject !== undefined &&
+            remoteProject.updatedAt > localProject.updatedAt &&
+            remoteProject.title !== localProject.title
+          ) {
+            const result = yield* Effect.result(
+              engine.dispatch({
+                type: "project.meta.update",
+                commandId: CommandId.make(
+                  portableId(
+                    "thread-sync-project-update",
+                    `${remoteProject.syncProjectId}\0${remoteProject.updatedAt}`,
+                  ),
+                ),
+                projectId: existingBinding.projectId,
+                title: remoteProject.title,
+                updatedAt: remoteProject.updatedAt,
+              }),
+            );
+            if (result._tag === "Failure") {
+              return yield* syncError("import", "conflict", String(result.failure));
+            }
+          }
+          continue;
+        }
+
+        let suffix = 0;
+        let projectId: ProjectId;
+        while (true) {
+          const seed =
+            suffix === 0
+              ? `thread-sync-project\0${remoteProject.syncProjectId}`
+              : `thread-sync-project\0${remoteProject.syncProjectId}\0${suffix}`;
+          projectId = ProjectId.make(portableId("project", seed));
+          const occupied = projectsById.get(projectId);
+          if (occupied === undefined || occupied.deletedAt === null) break;
+          suffix += 1;
+        }
+
+        if (!projectsById.has(projectId)) {
+          const result = yield* Effect.result(
+            engine.dispatch({
+              type: "project.create",
+              commandId: CommandId.make(
+                portableId(
+                  "thread-sync-project-create",
+                  `${remoteProject.syncProjectId}\0${projectId}`,
+                ),
+              ),
+              projectId,
+              title: remoteProject.title,
+              workspaceRoot: null,
+              createWorkspaceRootIfMissing: false,
+              defaultModelSelection: null,
+              createdAt: remoteProject.createdAt,
+              updatedAt: remoteProject.updatedAt,
+            }),
+          );
+          if (result._tag === "Failure") {
+            return yield* syncError("import", "conflict", String(result.failure));
+          }
+        }
+
+        if (boundLocalIds.has(projectId)) {
+          return yield* syncError(
+            "import",
+            "conflict",
+            `Local project '${projectId}' is already bound to another synchronized folder.`,
+          );
+        }
+        bindings.push({
+          syncProjectId: remoteProject.syncProjectId,
+          projectId,
+          linkedAt: remoteProject.createdAt,
+        });
+        boundLocalIds.add(projectId);
+      }
+
+      for (const move of selectSynchronizedThreadProjectMoves({
+        projectBindings: bindings,
+        threadBindings: state.threadBindings,
+        localThreads: index.threads,
+      })) {
+        const result = yield* Effect.result(
+          engine.dispatch({
+            type: "thread.meta.update",
+            commandId: CommandId.make(
+              portableId("thread-sync-project-move", `${move.threadId}\0${move.projectId}`),
+            ),
+            threadId: move.threadId,
+            projectId: move.projectId,
+          }),
+        );
+        if (result._tag === "Failure") {
+          return yield* syncError("import", "conflict", String(result.failure));
+        }
+      }
+
+      const bindingsUnchanged =
+        bindings.length === state.projectBindings.length &&
+        bindings.every((binding, index) => {
+          const prior = state.projectBindings[index];
+          return (
+            prior?.syncProjectId === binding.syncProjectId &&
+            prior.projectId === binding.projectId &&
+            prior.linkedAt === binding.linkedAt
+          );
+        });
+      return bindingsUnchanged ? state : { ...state, projectBindings: bindings };
+    },
+  );
+
   const applyRemoteV2Changes = Effect.fn("ThreadSyncService.applyRemoteV2Changes")(
     function* (input: {
       readonly mirrorPath: string;
@@ -3433,7 +3647,11 @@ export const make = Effect.gen(function* () {
       readonly strategies: ReadonlyMap<string, string>;
       readonly pushMode: boolean;
     }) {
-      const configuration = input.analysis.state.configuration;
+      const materializedState = yield* materializeRemoteProjects(
+        input.analysis.state,
+        input.remote.projects,
+      );
+      const configuration = materializedState.configuration;
       if (configuration === null) {
         return yield* syncError(
           input.pushMode ? "push" : "pull",
@@ -3498,7 +3716,7 @@ export const make = Effect.gen(function* () {
           );
         }
         if (!shouldPull || entry.remote === null || entry.remoteRevision === null) continue;
-        const projectBinding = input.analysis.state.projectBindings.find(
+        const projectBinding = materializedState.projectBindings.find(
           (binding) => binding.syncProjectId === entry.remote!.syncProjectId,
         );
         const localProjectId = projectBinding?.projectId ?? null;
@@ -3703,9 +3921,9 @@ export const make = Effect.gen(function* () {
 
       return {
         state: {
-          ...input.analysis.state,
+          ...materializedState,
           threadBindings: bindings,
-          lastBindingEventSequence: input.analysis.state.lastBindingEventSequence,
+          lastBindingEventSequence: materializedState.lastBindingEventSequence,
         },
         appliedThreadIds,
         skippedActiveThreadIds,
@@ -3721,6 +3939,10 @@ export const make = Effect.gen(function* () {
     readonly strategies: ReadonlyMap<string, string>;
     readonly pushMode: boolean;
   }) {
+    const materializedState = yield* materializeRemoteProjects(
+      input.analysis.state,
+      input.remote.projects,
+    );
     const projection = yield* snapshotQuery
       .getSnapshot()
       .pipe(Effect.mapError((cause) => syncError("import", "io-failed", String(cause))));
@@ -3765,7 +3987,7 @@ export const make = Effect.gen(function* () {
         );
       }
       if (!shouldPull || entry.remote === null || entry.remoteRevision === null) continue;
-      const projectBinding = input.analysis.state.projectBindings.find(
+      const projectBinding = materializedState.projectBindings.find(
         (binding) => binding.syncProjectId === entry.remote!.syncProjectId,
       );
       const localProjectId = projectBinding?.projectId ?? null;
@@ -3872,11 +4094,11 @@ export const make = Effect.gen(function* () {
       convergentSyncThreadIds,
     );
     const bindingState = {
-      ...input.analysis.state,
+      ...materializedState,
       threadBindings: bindings,
       // Keep the prior cursor. Other imports may have committed between it and
       // this batch's final sequence; the bounded replay must observe all of them.
-      lastBindingEventSequence: input.analysis.state.lastBindingEventSequence,
+      lastBindingEventSequence: materializedState.lastBindingEventSequence,
     };
     return {
       state: bindingState,
@@ -4025,20 +4247,14 @@ export const make = Effect.gen(function* () {
       retiredSyncThreadIds: local.retiredSyncThreadIds,
       replacedSyncThreadIds: new Set(),
     });
-    const retainedProjectIds = new Set(
-      [
-        ...retainedRemoteThreads.map((entry) => entry.syncProjectId),
-        ...[...local.sources.values()].map((source) => source.header.syncProjectId),
-      ].filter((projectId): projectId is ThreadSyncProjectId => projectId !== null),
-    );
     const finalProjects = new Map(
-      [...input.remote.projects].filter(
-        ([syncProjectId, project]) =>
-          project.deletedAt === null && retainedProjectIds.has(syncProjectId),
-      ),
+      [...input.remote.projects].filter(([, project]) => project.deletedAt === null),
     );
     for (const [id, project] of local.projects) {
-      if (retainedProjectIds.has(id)) finalProjects.set(id, project);
+      finalProjects.set(
+        id,
+        selectPortableProjectDescriptor({ local: project, remote: input.remote.projects.get(id) }),
+      );
     }
 
     for (const [sha256, source] of local.blobs) {

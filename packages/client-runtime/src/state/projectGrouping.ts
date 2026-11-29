@@ -40,6 +40,7 @@ function uniqueNonEmptyValues(values: ReadonlyArray<string | null | undefined>):
 function deriveRepositoryRelativeProjectPath(
   project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 ): string | null {
+  if (project.workspaceRoot === null) return null;
   const rootPath = project.repositoryIdentity?.rootPath?.trim();
   if (!rootPath) {
     return null;
@@ -69,25 +70,28 @@ export function derivePhysicalProjectKeyFromPath(environmentId: string, cwd: str
 }
 
 export function derivePhysicalProjectKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
+  if (project.workspaceRoot === null) {
+    return scopedProjectKey(scopeProjectRef(project.environmentId, project.id));
+  }
   return derivePhysicalProjectKeyFromPath(project.environmentId, project.workspaceRoot);
 }
 
 export function deriveProjectGroupingOverrideKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
   return derivePhysicalProjectKey(project);
 }
 
 export function getProjectOrderKey(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
 ): string {
   return derivePhysicalProjectKey(project);
 }
 
 export function resolveProjectGroupingMode(
-  project: Pick<EnvironmentProject, "environmentId" | "workspaceRoot">,
+  project: Pick<EnvironmentProject, "environmentId" | "id" | "workspaceRoot">,
   settings: ProjectGroupingSettings,
 ): SidebarProjectGroupingMode {
   return (
@@ -133,11 +137,7 @@ export function deriveLogicalProjectKey(
     return derivePhysicalProjectKey(project);
   }
 
-  return (
-    deriveRepositoryScopedKey(project, groupingMode) ??
-    derivePhysicalProjectKey(project) ??
-    scopedProjectKey(scopeProjectRef(project.environmentId, project.id))
-  );
+  return deriveRepositoryScopedKey(project, groupingMode) ?? derivePhysicalProjectKey(project);
 }
 
 export function deriveLogicalProjectKeyFromSettings(

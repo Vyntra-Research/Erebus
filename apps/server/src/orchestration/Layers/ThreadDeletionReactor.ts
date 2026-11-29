@@ -154,9 +154,8 @@ const make = Effect.gen(function* () {
 
   const deleteStandaloneWorkspace = Effect.fn("deleteStandaloneWorkspace")(function* (
     threadId: ThreadId,
-    projectId: string | null,
+    _projectId: string | null,
   ) {
-    if (projectId !== null) return;
     yield* Effect.try(() => {
       const root = NodePath.join(serverConfig.stateDir, "standalone-workspaces");
       const candidate = NodePath.join(root, threadId);

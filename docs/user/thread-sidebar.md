@@ -2,9 +2,11 @@
 
 The main **New thread** action creates a standalone thread. Shift-click it to create the thread in the current project, or use the new-thread action beside a project name.
 
-A standalone thread appears under **Threads**. Link it later from its context menu with **Add to project**, or drag it into a project folder. A linked thread can move to another project through the same menu. The project supplies the workspace path; the conversation history stays with the thread.
+A standalone thread appears under **Threads**. Link it later from its context menu with **Add to project**, or drag it into a project folder. A linked thread can move to another project through the same menu. The conversation history stays with the thread.
 
-Projects are local folders. Sidebar actions add or remove the Erebus link while preserving the repository.
+Projects are organizational folders in Erebus. They may be linked to a local folder, but do not need one. Under **Add project**, choose **Empty folder** to create an unlinked project. Use the project's `...` menu or **Settings > Projects** to link, change, or unlink its local folder later.
+
+Agents in an unlinked project use an Erebus-managed workspace. Git, terminal, diff, pull request, and project-script actions require a linked local folder.
 
 ## Active, settled, and archived
 
@@ -32,4 +34,4 @@ Use **Regenerate title** in the thread menu to create a new title from the conve
 
 ## Git sync
 
-The sync control at the bottom of the sidebar moves portable thread history between Erebus installations. Project folders remain local to each device. See [Thread history sync](./thread-sync.md).
+The sync control at the bottom of the sidebar moves portable thread history and project organization between Erebus installations. Local filesystem links remain specific to each device. See [Thread history sync](./thread-sync.md).
