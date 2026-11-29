@@ -343,12 +343,35 @@ export const prepareThreadSyncImportStage = Effect.fn("prepareThreadSyncImportSt
         descriptor.header.latestTurnId === null
           ? null
           : yield* Effect.gen(function* () {
-              const rows = yield* sql<{ readonly valueJson: string }>`
-                SELECT value_json AS "valueJson"
-                FROM thread_sync_import_records
-                WHERE stage_id = ${descriptor.stageId}
-                  AND kind = 'turn'
-                  AND owner_id = ${descriptor.header.latestTurnId}
+              const rows = yield* sql<{
+                readonly valueJson: string;
+                readonly pendingMessageId: string | null;
+                readonly assistantMessageId: string | null;
+              }>`
+                SELECT
+                  turn_record.value_json AS "valueJson",
+                  pending_message.owner_id AS "pendingMessageId",
+                  assistant_message.owner_id AS "assistantMessageId"
+                FROM thread_sync_import_records AS turn_record
+                LEFT JOIN thread_sync_import_records AS pending_message
+                  ON pending_message.stage_id = turn_record.stage_id
+                  AND pending_message.kind = 'message'
+                  AND pending_message.owner_id = json_extract(
+                    turn_record.value_json,
+                    '$.value.pendingMessageId'
+                  )
+                  AND json_extract(pending_message.value_json, '$.value.role') = 'user'
+                LEFT JOIN thread_sync_import_records AS assistant_message
+                  ON assistant_message.stage_id = turn_record.stage_id
+                  AND assistant_message.kind = 'message'
+                  AND assistant_message.owner_id = json_extract(
+                    turn_record.value_json,
+                    '$.value.assistantMessageId'
+                  )
+                  AND json_extract(assistant_message.value_json, '$.value.role') = 'assistant'
+                WHERE turn_record.stage_id = ${descriptor.stageId}
+                  AND turn_record.kind = 'turn'
+                  AND turn_record.owner_id = ${descriptor.header.latestTurnId}
                 LIMIT 2
               `;
               if (rows.length !== 1) {
@@ -362,7 +385,13 @@ export const prepareThreadSyncImportStage = Effect.fn("prepareThreadSyncImportSt
                   `stage '${descriptor.stageId}' has an invalid latest turn record`,
                 );
               }
-              return record.value;
+              return {
+                ...record.value,
+                pendingMessageId:
+                  rows[0]!.pendingMessageId === null ? null : record.value.pendingMessageId,
+                assistantMessageId:
+                  rows[0]!.assistantMessageId === null ? null : record.value.assistantMessageId,
+              };
             });
 
       const messagesDescending: ThreadSyncImportV2VisibleHistory["messages"][number][] = [];
@@ -780,9 +809,9 @@ export const validateThreadSyncImportStage = Effect.fn("validateThreadSyncImport
         }
       }
 
-      // Old stores can retain a message, plan, or activity after its turn is
-      // pruned. Commit keeps that record and detaches only the orphan child
-      // reference. Relations owned by a surviving turn remain strict.
+      // Old stores can retain either side of a turn/message relationship after
+      // the other side is pruned. Commit preserves the surviving record and
+      // detaches only the orphan relationship. Plan relations remain strict.
       const invalidTurnReferences = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count
         FROM thread_sync_import_records AS turn_record
@@ -810,16 +839,11 @@ export const validateThreadSyncImportStage = Effect.fn("validateThreadSyncImport
         WHERE turn_record.stage_id = ${descriptor.stageId}
           AND turn_record.kind = 'turn'
           AND (
-            (json_extract(turn_record.value_json, '$.value.pendingMessageId') IS NOT NULL
-              AND (
-                pending_message.owner_id IS NULL
-                OR json_extract(pending_message.value_json, '$.value.role') <> 'user'
-              ))
+            (pending_message.owner_id IS NOT NULL
+              AND json_extract(pending_message.value_json, '$.value.role') <> 'user')
             OR (json_extract(turn_record.value_json, '$.value.assistantMessageId') IS NOT NULL
-              AND (
-                assistant_message.owner_id IS NULL
-                OR json_extract(assistant_message.value_json, '$.value.role') <> 'assistant'
-              ))
+              AND assistant_message.owner_id IS NOT NULL
+              AND json_extract(assistant_message.value_json, '$.value.role') <> 'assistant')
             OR (
               (json_extract(turn_record.value_json, '$.value.sourceProposedPlanThreadId') IS NULL)
               <> (json_extract(turn_record.value_json, '$.value.sourceProposedPlanId') IS NULL)
@@ -1397,20 +1421,36 @@ export const applyThreadSyncImportProjection = Effect.fn("applyThreadSyncImportP
           )
           SELECT
             ${event.payload.threadId},
-            owner_id,
-            portable_id,
-            json_extract(value_json, '$.value.pendingMessageId'),
-            json_extract(value_json, '$.value.sourceProposedPlanThreadId'),
-            json_extract(value_json, '$.value.sourceProposedPlanId'),
-            json_extract(value_json, '$.value.assistantMessageId'),
-            json_extract(value_json, '$.value.state'),
-            json_extract(value_json, '$.value.requestedAt'),
-            json_extract(value_json, '$.value.startedAt'),
-            json_extract(value_json, '$.value.completedAt'),
+            turn_record.owner_id,
+            turn_record.portable_id,
+            pending_message.owner_id,
+            json_extract(turn_record.value_json, '$.value.sourceProposedPlanThreadId'),
+            json_extract(turn_record.value_json, '$.value.sourceProposedPlanId'),
+            assistant_message.owner_id,
+            json_extract(turn_record.value_json, '$.value.state'),
+            json_extract(turn_record.value_json, '$.value.requestedAt'),
+            json_extract(turn_record.value_json, '$.value.startedAt'),
+            json_extract(turn_record.value_json, '$.value.completedAt'),
             NULL, NULL, NULL, '[]'
-          FROM thread_sync_import_records
-          WHERE stage_id = ${stageId} AND kind = 'turn'
-          ORDER BY ordinal ASC
+          FROM thread_sync_import_records AS turn_record
+          LEFT JOIN thread_sync_import_records AS pending_message
+            ON pending_message.stage_id = turn_record.stage_id
+            AND pending_message.kind = 'message'
+            AND pending_message.owner_id = json_extract(
+              turn_record.value_json,
+              '$.value.pendingMessageId'
+            )
+            AND json_extract(pending_message.value_json, '$.value.role') = 'user'
+          LEFT JOIN thread_sync_import_records AS assistant_message
+            ON assistant_message.stage_id = turn_record.stage_id
+            AND assistant_message.kind = 'message'
+            AND assistant_message.owner_id = json_extract(
+              turn_record.value_json,
+              '$.value.assistantMessageId'
+            )
+            AND json_extract(assistant_message.value_json, '$.value.role') = 'assistant'
+          WHERE turn_record.stage_id = ${stageId} AND turn_record.kind = 'turn'
+          ORDER BY turn_record.ordinal ASC
         `;
 
           const summary = yield* sql<{

@@ -576,15 +576,23 @@ it.layer(TestLayer)("thread sync v2 interleaved stages", (it) => {
 });
 
 it.layer(TestLayer)("thread sync v2 relational validation", (it) => {
-  it.effect("keeps legacy child records while detaching references to missing turns", () =>
+  it.effect("keeps legacy records while detaching missing turn and message references", () =>
     Effect.gen(function* () {
       const eventStore = yield* OrchestrationEventStore;
       const pipeline = yield* OrchestrationProjectionPipeline;
       const sql = yield* SqlClient.SqlClient;
       const orphanActivityId = EventId.make("activity-with-pruned-turn");
+      const orphanAssistantMessageId = MessageId.make("assistant-without-message");
       const orphanSummary = "legacy activity remains useful";
       const invalidRecords: ReadonlyArray<ThreadSyncImportV2Record> = [
-        ...records,
+        ...records.map((record) =>
+          record.kind === "turn"
+            ? {
+                ...record,
+                value: { ...record.value, assistantMessageId: orphanAssistantMessageId },
+              }
+            : record,
+        ),
         {
           ordinal: records.length,
           kind: "activity",
@@ -621,6 +629,7 @@ it.layer(TestLayer)("thread sync v2 relational validation", (it) => {
       const prepared = yield* prepareThreadSyncImportStage({
         descriptor: { ...invalidDescriptor, stagedHash: invalidHash },
       });
+      assert.equal(prepared.visibleHistory.latestTurn?.assistantMessageId, null);
       assert.equal(prepared.visibleHistory.activities[0]?.turnId, null);
       yield* validateThreadSyncImportStage({
         descriptor: { ...invalidDescriptor, stagedHash: invalidHash },
@@ -642,6 +651,12 @@ it.layer(TestLayer)("thread sync v2 relational validation", (it) => {
         WHERE thread_id = ${threadId}
       `;
       assert.deepEqual(activities, [{ activityId: orphanActivityId, turnId: null }]);
+      const turns = yield* sql<{ readonly assistantMessageId: string | null }>`
+        SELECT assistant_message_id AS "assistantMessageId"
+        FROM projection_turns
+        WHERE thread_id = ${threadId} AND turn_id = ${turnId}
+      `;
+      assert.deepEqual(turns, [{ assistantMessageId: null }]);
     }),
   );
 });

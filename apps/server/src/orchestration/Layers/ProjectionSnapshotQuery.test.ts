@@ -3615,4 +3615,56 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
       assert.deepEqual(pageAfterRenameAndLocalMove, { rows: [], next: null });
     }),
   );
+
+  it.effect("detaches missing turn messages from bounded sync exports", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const threadId = ThreadId.make("thread-sync-orphan-turn-message");
+      const turnId = TurnId.make("turn-sync-orphan-turn-message");
+      const occurredAt = "2026-10-18T02:00:00.000Z";
+
+      yield* sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, command_id, causation_event_id, correlation_id,
+          actor_kind, payload_json, metadata_json
+        ) VALUES (
+          ${EventId.make("event-thread-sync-orphan-turn-message")}, ${"thread"}, ${threadId}, 0,
+          ${"thread.created"}, ${occurredAt},
+          ${CommandId.make("command-thread-sync-orphan-turn-message")},
+          ${null}, ${null}, ${"server"}, ${"{}"}, ${"{}"}
+        )
+      `;
+      yield* sql`
+        INSERT INTO projection_turns (
+          thread_id, turn_id, pending_message_id,
+          source_proposed_plan_thread_id, source_proposed_plan_id,
+          assistant_message_id, state, requested_at, started_at, completed_at,
+          checkpoint_turn_count, checkpoint_ref, checkpoint_status,
+          checkpoint_files_json
+        ) VALUES (
+          ${threadId}, ${turnId}, ${"missing-user-message"},
+          ${null}, ${null}, ${"assistant:missing-message"}, ${"error"},
+          ${occurredAt}, ${occurredAt}, ${occurredAt},
+          ${null}, ${null}, ${null}, ${"[]"}
+        )
+      `;
+      const sequences = yield* sql<{ readonly sequence: number }>`
+        SELECT sequence
+        FROM orchestration_events
+        WHERE event_id = ${EventId.make("event-thread-sync-orphan-turn-message")}
+      `;
+
+      const page = yield* snapshotQuery.listThreadSyncExportTurnsPage!({
+        threadId,
+        threadSequence: sequences[0]?.sequence ?? 0,
+        after: null,
+        limit: 1,
+      });
+
+      assert.equal(page.rows[0]?.value.pendingMessageId, null);
+      assert.equal(page.rows[0]?.value.assistantMessageId, null);
+    }),
+  );
 });

@@ -5038,21 +5038,29 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             SELECT
               COALESCE(turns.sync_portable_id, turns.turn_id) AS "turnId",
               turns.turn_id AS "localTurnId",
-              COALESCE(pending.sync_portable_id, turns.pending_message_id) AS "pendingMessageId",
+              CASE
+                WHEN pending.message_id IS NULL THEN NULL
+                ELSE COALESCE(pending.sync_portable_id, pending.message_id)
+              END AS "pendingMessageId",
               turns.source_proposed_plan_thread_id AS "sourceProposedPlanThreadId",
               COALESCE(source_plan.sync_portable_id, turns.source_proposed_plan_id) AS "sourceProposedPlanId",
               turns.state,
               turns.requested_at AS "requestedAt",
               turns.started_at AS "startedAt",
               turns.completed_at AS "completedAt",
-              COALESCE(assistant.sync_portable_id, turns.assistant_message_id) AS "assistantMessageId"
+              CASE
+                WHEN assistant.message_id IS NULL THEN NULL
+                ELSE COALESCE(assistant.sync_portable_id, assistant.message_id)
+              END AS "assistantMessageId"
             FROM projection_turns AS turns
             LEFT JOIN projection_thread_messages AS pending
               ON pending.thread_id = turns.thread_id
               AND pending.message_id = turns.pending_message_id
+              AND pending.role = 'user'
             LEFT JOIN projection_thread_messages AS assistant
               ON assistant.thread_id = turns.thread_id
               AND assistant.message_id = turns.assistant_message_id
+              AND assistant.role = 'assistant'
             LEFT JOIN projection_thread_proposed_plans AS source_plan
               ON source_plan.thread_id = turns.source_proposed_plan_thread_id
               AND source_plan.plan_id = turns.source_proposed_plan_id

@@ -35,6 +35,9 @@ import {
 } from "./ThreadSyncRepositoryV2.ts";
 
 const EXPORT_PAGE_SIZE = 128;
+// Bump when a projection row is encoded differently without a new thread event.
+// This invalidates cached source keys and republishes corrected snapshots.
+const PROJECTION_EXPORT_ENCODING_VERSION = 2;
 const decodeHeader = Schema.decodeUnknownSync(ThreadSyncV2ThreadHeader);
 const isThreadSyncError = Schema.is(ThreadSyncError);
 
@@ -290,6 +293,7 @@ export function projectionThreadSyncV2SourceKey(input: {
     .update(
       canonicalThreadSyncJson({
         formatVersion: 2,
+        encodingVersion: PROJECTION_EXPORT_ENCODING_VERSION,
         header: input.header,
         threadSequence: input.threadSequence,
       }),
