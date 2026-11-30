@@ -3766,4 +3766,49 @@ projectionSnapshotLayer("ProjectionSnapshotQuery windowed thread detail", (it) =
       assert.equal(page.rows[0]?.value.assistantMessageId, null);
     }),
   );
+
+  it.effect("exports a durable message whose turn no longer exists", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const snapshotQuery = yield* ProjectionSnapshotQuery;
+      const threadId = ThreadId.make("thread-sync-message-without-turn");
+      const occurredAt = "2026-10-18T02:10:00.000Z";
+
+      yield* sql`
+        INSERT INTO orchestration_events (
+          event_id, aggregate_kind, stream_id, stream_version, event_type,
+          occurred_at, command_id, causation_event_id, correlation_id,
+          actor_kind, payload_json, metadata_json
+        ) VALUES (
+          ${EventId.make("event-thread-sync-message-without-turn")}, ${"thread"}, ${threadId}, 0,
+          ${"thread.created"}, ${occurredAt},
+          ${CommandId.make("command-thread-sync-message-without-turn")},
+          ${null}, ${null}, ${"server"}, ${"{}"}, ${"{}"}
+        )
+      `;
+      yield* sql`
+        INSERT INTO projection_thread_messages (
+          message_id, thread_id, turn_id, role, text, is_streaming, created_at, updated_at
+        ) VALUES (
+          ${"assistant:missing-turn"}, ${threadId}, ${"turn-never-projected"},
+          ${"assistant"}, ${"durable text"}, ${0}, ${occurredAt}, ${occurredAt}
+        )
+      `;
+      const sequences = yield* sql<{ readonly sequence: number }>`
+        SELECT sequence
+        FROM orchestration_events
+        WHERE event_id = ${EventId.make("event-thread-sync-message-without-turn")}
+      `;
+
+      const page = yield* snapshotQuery.listThreadSyncExportMessagesPage!({
+        threadId,
+        threadSequence: sequences[0]?.sequence ?? 0,
+        after: null,
+        limit: 10,
+      });
+
+      assert.equal(page.rows.length, 1);
+      assert.equal(page.rows[0]?.value.turnId, null);
+    }),
+  );
 });

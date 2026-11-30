@@ -197,13 +197,9 @@ interface ThreadSyncEligibilityCandidate {
   };
 }
 
-/** Active primary threads are portable conversation history. */
+/** Primary threads are portable conversation history, archived or not. */
 export function isPortablePrimaryThreadForSync(thread: ThreadSyncEligibilityCandidate): boolean {
-  return (
-    thread.coagent === null &&
-    thread.lifecycle.archivedAt === null &&
-    thread.lifecycle.deletedAt === null
-  );
+  return thread.coagent === null && thread.lifecycle.deletedAt === null;
 }
 
 /** A deletion remains portable so another host cannot resurrect the thread. */

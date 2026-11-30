@@ -172,13 +172,28 @@ describe("thread sync eligibility", () => {
     ).toBe(false);
   });
 
-  it.each(["archivedAt", "deletedAt"] as const)("excludes a thread with %s set", (field) => {
+  it.each(["active", "archived"] as const)(
+    "keeps a %s primary thread in portable history",
+    (kind) => {
+      expect(
+        isPortablePrimaryThreadForSync({
+          ...activePrimary,
+          lifecycle: {
+            ...activePrimary.lifecycle,
+            archivedAt: kind === "archived" ? "2026-10-17T23:30:00.000Z" : null,
+          },
+        }),
+      ).toBe(true);
+    },
+  );
+
+  it("excludes a deleted thread from portable content", () => {
     expect(
       isPortablePrimaryThreadForSync({
         ...activePrimary,
         lifecycle: {
           ...activePrimary.lifecycle,
-          [field]: "2026-10-17T23:30:00.000Z",
+          deletedAt: "2026-10-17T23:30:00.000Z",
         },
       }),
     ).toBe(false);
@@ -636,9 +651,8 @@ describe("ThreadSyncService state analysis", () => {
     expect(analysis.status.pendingPushCount).toBe(1);
   });
 
-  it("recovers a same-id local removal after an older build dropped its binding", () => {
+  it("does not retire a same-id local thread after an older build dropped its binding", () => {
     const syncThreadId = ThreadId.make("archived-thread");
-    const project = makeProject({ syncProjectId: "archive-project", title: "Archive" });
     const archivedLocalThread = {
       id: syncThreadId,
       coagent: null,
@@ -653,54 +667,7 @@ describe("ThreadSyncService state analysis", () => {
       localThreads: [archivedLocalThread],
       remoteThreadIds: [syncThreadId],
     });
-    expect([...retiredSyncThreadIds]).toEqual([syncThreadId]);
-
-    const analysis = analyzeThreadSyncV2State({
-      local: {
-        index: { projects: [], threads: [archivedLocalThread] },
-        projects: new Map([[project.syncProjectId, project]]),
-        descriptors: new Map(),
-        revisions: new Map(),
-        sources: new Map(),
-        blobs: new Map(),
-        activeLocalThreadIds: new Set(),
-        retiredSyncThreadIds,
-        projectBindings: [],
-        threadBindings: [],
-      },
-      remote: {
-        manifest: {},
-        projects: new Map([[project.syncProjectId, project]]),
-        threads: new Map([
-          [
-            syncThreadId,
-            {
-              threadId: syncThreadId,
-              syncProjectId: project.syncProjectId,
-              title: "Archived locally",
-              revision: "remote-revision",
-            },
-          ],
-        ]),
-        threadManifests: new Map([
-          [
-            syncThreadId,
-            {
-              header: {
-                coagent: null,
-                lifecycle: { archivedAt: null, settledAt: null, deletedAt: null },
-              },
-            },
-          ],
-        ]),
-        blobs: new Map(),
-      },
-      state: emptyThreadSyncLocalState(),
-    } as never);
-
-    expect(analysis.entries[0]?.decision).toBe("push");
-    expect(analysis.status.pendingPullCount).toBe(0);
-    expect(analysis.status.pendingPushCount).toBe(1);
+    expect([...retiredSyncThreadIds]).toEqual([]);
   });
 
   it("does not retire an unbound remote thread that has no local history", () => {
