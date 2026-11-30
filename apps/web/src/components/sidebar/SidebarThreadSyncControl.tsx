@@ -8,6 +8,7 @@ import type {
   ThreadSyncPushInput,
   ThreadSyncPushResolution,
   ThreadSyncStatus,
+  ThreadSyncThreadChange,
   ThreadSyncUnlinkedProject,
 } from "@t3tools/contracts";
 import {
@@ -45,7 +46,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { SidebarMenuItem } from "../ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-type ThreadSyncDialog = "pull" | "push" | "projects" | null;
+type ThreadSyncDialog = "pull" | "push" | "projects" | "changes" | null;
 
 export type ThreadSyncPresentation = {
   readonly label: string;
@@ -415,6 +416,108 @@ function ConflictDialog({
   );
 }
 
+function ChangesDialog({
+  changes,
+  open,
+  onOpenChange,
+}: {
+  readonly changes: ReadonlyArray<ThreadSyncThreadChange>;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Pending thread changes</DialogTitle>
+          <DialogDescription>
+            What each side currently holds. Pull applies remote history; Push publishes this
+            device&apos;s history.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel className="max-h-[min(60vh,32rem)] space-y-2 overflow-y-auto">
+          {changes.map((change) => {
+            const direction =
+              change.decision === "pull"
+                ? "Remote → this device"
+                : change.decision === "push"
+                  ? "This device → remote"
+                  : "Conflict";
+            return (
+              <div
+                className="space-y-2 rounded-lg border border-border p-3"
+                key={change.syncThreadId}
+              >
+                <div className="flex min-w-0 items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {change.title}
+                  </span>
+                  <span
+                    className={cn(
+                      "shrink-0 text-[11px]",
+                      change.decision === "conflict" ? "text-warning" : "text-muted-foreground",
+                    )}
+                  >
+                    {direction}
+                  </span>
+                </div>
+                {change.fields.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">History content changed.</p>
+                ) : (
+                  <dl className="space-y-1">
+                    {change.fields.map((field) => (
+                      <div className="grid grid-cols-[5.5rem_1fr] gap-2 text-xs" key={field.field}>
+                        <dt className="text-muted-foreground">{changeFieldLabel(field.field)}</dt>
+                        <dd className="min-w-0 break-words">
+                          <span className="text-muted-foreground">local </span>
+                          {changeFieldValue(field.field, field.local)}
+                          <span className="text-muted-foreground"> · remote </span>
+                          {changeFieldValue(field.field, field.remote)}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            );
+          })}
+        </DialogPanel>
+        <DialogFooter>
+          <Button onClick={() => onOpenChange(false)} variant="outline">
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  );
+}
+
+function changeFieldLabel(field: ThreadSyncThreadChange["fields"][number]["field"]): string {
+  switch (field) {
+    case "title":
+      return "Title";
+    case "project":
+      return "Project";
+    case "archive":
+      return "Archive";
+    case "settle":
+      return "Settled";
+    case "presence":
+      return "Availability";
+  }
+}
+
+function changeFieldValue(
+  field: ThreadSyncThreadChange["fields"][number]["field"],
+  value: string | null,
+): string {
+  if (value === null) return "—";
+  if (field === "presence") return value === "present" ? "available" : "missing";
+  if (field === "archive") return value === "archived" ? "archived" : "active";
+  if (field === "settle") return value === "settled" ? "settled" : "active";
+  return value;
+}
+
 function ProjectLinkDialog({
   environmentId,
   unlinkedProjects,
@@ -555,6 +658,7 @@ export function SidebarThreadSyncControl() {
   const disconnect = useAtomCommand(threadSyncEnvironment.disconnect);
   const linkProject = useAtomCommand(threadSyncEnvironment.linkProject);
   const presentation = getThreadSyncPresentation(status, environmentId !== null);
+  const changes = status?.changes ?? [];
   const busy =
     pendingAction !== null ||
     (status !== null && !["idle", "error", "disconnected"].includes(status.state));
@@ -752,6 +856,18 @@ export function SidebarThreadSyncControl() {
                       <ArrowUpFromLineIcon /> Push
                     </Button>
                   </div>
+                  {changes.length > 0 ? (
+                    <Button
+                      className="w-full"
+                      disabled={busy}
+                      onClick={() => setDialog("changes")}
+                      size="compact"
+                      variant="outline"
+                    >
+                      <GitCompareArrowsIcon /> Review {changes.length} change
+                      {changes.length === 1 ? "" : "s"}
+                    </Button>
+                  ) : null}
                   {status.unlinkedProjects.length > 0 ? (
                     <Button
                       className="w-full"
@@ -813,6 +929,11 @@ export function SidebarThreadSyncControl() {
         onSubmit={handlePush}
         open={dialog === "push"}
         pending={pendingAction !== null}
+      />
+      <ChangesDialog
+        changes={changes}
+        onOpenChange={(open) => setDialog(open ? "changes" : null)}
+        open={dialog === "changes"}
       />
       <ProjectLinkDialog
         environmentId={environmentId}

@@ -25,6 +25,7 @@ import {
   type ThreadSyncConfigureInput,
   type ThreadSyncConfigureResult,
   type ThreadSyncBindingUpdate,
+  type ThreadSyncChangeField,
   type ThreadSyncConflict,
   type ThreadSyncDisconnectInput,
   type ThreadSyncDisconnectResult,
@@ -43,6 +44,7 @@ import {
   type ThreadSyncRevision,
   type ThreadSyncStatus,
   type ThreadSyncTerminalTurn,
+  type ThreadSyncThreadChange,
   type ThreadSyncThreadSnapshot,
   type ThreadSyncUnlinkedProject,
   type TurnId,
@@ -1302,6 +1304,62 @@ export function analyzeThreadSyncState(input: {
   return { entries, status, state: input.state };
 }
 
+function threadSyncChangeFields(input: {
+  readonly localTitle: string | null;
+  readonly remoteTitle: string | null;
+  readonly localProject: string;
+  readonly remoteProject: string;
+  readonly localArchived: boolean | null;
+  readonly remoteArchived: boolean | null;
+  readonly localSettled: boolean | null;
+  readonly remoteSettled: boolean | null;
+  readonly localPresent: boolean;
+  readonly remotePresent: boolean;
+}): ThreadSyncChangeField[] {
+  const fields: ThreadSyncChangeField[] = [];
+  if (input.localPresent !== input.remotePresent) {
+    fields.push({
+      field: "presence",
+      local: input.localPresent ? "present" : "missing",
+      remote: input.remotePresent ? "present" : "missing",
+    });
+  }
+  if (!input.localPresent || !input.remotePresent) return fields;
+  if (
+    input.localTitle !== null &&
+    input.remoteTitle !== null &&
+    input.localTitle !== input.remoteTitle
+  ) {
+    fields.push({ field: "title", local: input.localTitle, remote: input.remoteTitle });
+  }
+  if (input.localProject !== input.remoteProject) {
+    fields.push({ field: "project", local: input.localProject, remote: input.remoteProject });
+  }
+  if (
+    input.localArchived !== null &&
+    input.remoteArchived !== null &&
+    input.localArchived !== input.remoteArchived
+  ) {
+    fields.push({
+      field: "archive",
+      local: input.localArchived ? "archived" : "active",
+      remote: input.remoteArchived ? "archived" : "active",
+    });
+  }
+  if (
+    input.localSettled !== null &&
+    input.remoteSettled !== null &&
+    input.localSettled !== input.remoteSettled
+  ) {
+    fields.push({
+      field: "settle",
+      local: input.localSettled ? "settled" : "active",
+      remote: input.remoteSettled ? "settled" : "active",
+    });
+  }
+  return fields;
+}
+
 export function analyzeThreadSyncV2State(input: {
   readonly local: ExportedThreadSyncV2State;
   readonly remote: ThreadSyncV2RepositoryIndex;
@@ -1396,6 +1454,48 @@ export function analyzeThreadSyncV2State(input: {
     local: input.local.projects,
     remote: input.remote.projects,
   });
+  const localProjectTitles = new Map(
+    input.local.index.projects.map((project) => [project.id, project.title] as const),
+  );
+  const remoteProjectTitles = new Map(
+    [...input.remote.projects.values()].map(
+      (project) => [project.syncProjectId, project.title] as const,
+    ),
+  );
+  const changes: ThreadSyncThreadChange[] = visibleEntries.flatMap((entry) => {
+    if (entry.decision !== "pull" && entry.decision !== "push" && entry.decision !== "conflict") {
+      return [];
+    }
+    const local = entry.local;
+    const remote = entry.remote;
+    const remoteHeader = input.remote.threadManifests.get(entry.syncThreadId)?.header ?? null;
+    return [
+      {
+        threadId: entry.localThreadId ?? entry.syncThreadId,
+        syncThreadId: entry.syncThreadId,
+        title: entry.title,
+        decision: entry.decision,
+        fields: threadSyncChangeFields({
+          localTitle: local?.title ?? null,
+          remoteTitle: remote?.title ?? null,
+          localProject:
+            local?.projectId != null
+              ? (localProjectTitles.get(local.projectId) ?? "Unknown project")
+              : "No project",
+          remoteProject:
+            remote?.syncProjectId != null
+              ? (remoteProjectTitles.get(remote.syncProjectId) ?? "Unknown project")
+              : "No project",
+          localArchived: local === null ? null : local.lifecycle?.archivedAt != null,
+          remoteArchived: remoteHeader === null ? null : remoteHeader.lifecycle?.archivedAt != null,
+          localSettled: local === null ? null : local.lifecycle?.settledAt != null,
+          remoteSettled: remoteHeader === null ? null : remoteHeader.lifecycle?.settledAt != null,
+          localPresent: local !== null,
+          remotePresent: remote !== null,
+        }),
+      },
+    ];
+  });
   const status: ThreadSyncStatus = {
     state: input.runState ?? "idle",
     configuration: publicThreadSyncConfiguration(input.state.configuration),
@@ -1422,6 +1522,7 @@ export function analyzeThreadSyncV2State(input: {
         remoteRevision: entry.remoteRevision!,
       })),
     unlinkedProjects,
+    changes,
     lastError: input.lastError ?? null,
   };
   return { entries, status, state: input.state, local: input.local };

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.41 - 2026-11-29
+
+### Added
+
+- Thread Sync now exposes a review of pending changes. Each incoming, outgoing, or conflicted thread lists the concrete differences in title, project, archive state, settled state, and availability, so you can see what a pull or push will do before running it.
+
 ## 2.0.0-beta.40 - 2026-11-29
 
 ### Fixed
