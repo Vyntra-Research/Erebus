@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.0-beta.42 - 2026-11-30
+
+### Fixed
+
+- Deleting a thread now removes its managed standalone workspace and its attachment files. A linked project workspace is never touched.
+- Provider adapters without provider-side history deletion no longer block local cleanup, which previously left deleted OpenCode threads and workspaces behind forever.
+- A background sweep removes orphaned standalone workspaces left by older versions.
+
 ## 2.0.0-beta.41 - 2026-11-29
 
 ### Added
