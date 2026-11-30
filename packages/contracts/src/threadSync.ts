@@ -194,6 +194,22 @@ export const ThreadSyncConflict = Schema.Struct({
 });
 export type ThreadSyncConflict = typeof ThreadSyncConflict.Type;
 
+export const ThreadSyncChangeField = Schema.Struct({
+  field: Schema.Literals(["title", "project", "archive", "settle", "presence"]),
+  local: Schema.NullOr(Schema.String),
+  remote: Schema.NullOr(Schema.String),
+});
+export type ThreadSyncChangeField = typeof ThreadSyncChangeField.Type;
+
+export const ThreadSyncThreadChange = Schema.Struct({
+  threadId: ThreadId,
+  syncThreadId: ThreadId,
+  title: TrimmedNonEmptyString,
+  decision: Schema.Literals(["pull", "push", "conflict"]),
+  fields: Schema.Array(ThreadSyncChangeField),
+});
+export type ThreadSyncThreadChange = typeof ThreadSyncThreadChange.Type;
+
 export const ThreadSyncUnlinkedProjectReason = Schema.Literals([
   "no-match",
   "ambiguous-match",
@@ -218,6 +234,7 @@ export const ThreadSyncStatus = Schema.Struct({
   pendingPullCount: NonNegativeInt,
   pendingPushCount: NonNegativeInt,
   conflicts: Schema.Array(ThreadSyncConflict),
+  changes: Schema.optionalKey(Schema.Array(ThreadSyncThreadChange)),
   unlinkedProjects: Schema.Array(ThreadSyncUnlinkedProject),
   lastError: Schema.NullOr(TrimmedNonEmptyString),
 });
