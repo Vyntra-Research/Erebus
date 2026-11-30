@@ -1233,7 +1233,9 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
         const adapter = yield* registry.getByInstance(instanceId);
         yield* stopSessionUnlocked({ threadId });
         if (!binding.resumeCursor) return true;
-        if (!adapter.deletePersistedThread) return false;
+        // Adapters without provider-side deletion keep no Erebus-managed history
+        // to remove; local cleanup must still proceed.
+        if (!adapter.deletePersistedThread) return true;
         yield* adapter.deletePersistedThread(threadId, binding.resumeCursor);
         return true;
       }),

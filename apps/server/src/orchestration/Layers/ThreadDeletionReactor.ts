@@ -6,9 +6,11 @@ import { ThreadId, type OrchestrationEvent } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/unstable/sql/SqlClient";
@@ -134,6 +136,24 @@ const make = Effect.gen(function* () {
     `,
   });
 
+  const getThreadWorkspaceState = SqlSchema.findOneOption({
+    Request: ThreadId,
+    Result: Schema.Struct({
+      threadId: ThreadId,
+      deletedAt: Schema.NullOr(Schema.String),
+      providerHistoryDeletedAt: Schema.NullOr(Schema.String),
+    }),
+    execute: (threadId) => sql`
+      SELECT
+        thread_id AS "threadId",
+        deleted_at AS "deletedAt",
+        provider_history_deleted_at AS "providerHistoryDeletedAt"
+      FROM projection_threads
+      WHERE thread_id = ${threadId}
+      LIMIT 1
+    `,
+  });
+
   const listDeletedThreadsPendingCleanup = SqlSchema.findAll({
     Request: Schema.Void,
     Result: Schema.Struct({ threadId: ThreadId }),
@@ -152,9 +172,8 @@ const make = Effect.gen(function* () {
       AND deleted_at IS NOT NULL
   `;
 
-  const deleteStandaloneWorkspace = Effect.fn("deleteStandaloneWorkspace")(function* (
+  const deleteManagedStandaloneWorkspace = Effect.fn("deleteManagedStandaloneWorkspace")(function* (
     threadId: ThreadId,
-    _projectId: string | null,
   ) {
     yield* Effect.try(() => {
       const root = NodePath.join(serverConfig.stateDir, "standalone-workspaces");
@@ -175,6 +194,107 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const deleteManagedStandaloneWorkspaceSafely = (threadId: ThreadId, message: string) =>
+    logCleanupCauseUnlessInterrupted({
+      effect: deleteManagedStandaloneWorkspace(threadId),
+      message,
+      threadId,
+    });
+
+  const deleteThreadAttachments = Effect.fn("deleteThreadAttachments")(function* (
+    threadId: ThreadId,
+  ) {
+    const root = serverConfig.attachmentsDir;
+    const names = yield* Effect.try(() => {
+      if (!NodeFS.existsSync(root)) return [] as ReadonlyArray<string>;
+      const rootStat = NodeFS.lstatSync(root);
+      if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+        throw new Error("Refusing to delete attachments outside managed storage.");
+      }
+      const prefix = `${threadId}-`;
+      return NodeFS.readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isFile() && !entry.isSymbolicLink())
+        .map((entry) => entry.name)
+        .filter((name) => name.startsWith(prefix));
+    });
+    yield* Effect.forEach(
+      names,
+      (name) =>
+        Effect.gen(function* () {
+          const references = yield* sql<{ readonly count: number }>`
+            SELECT COUNT(*) AS count
+            FROM projection_thread_messages
+            WHERE attachments_json LIKE ${`%${name}%`}
+              AND thread_id <> ${threadId}
+          `;
+          if ((references[0]?.count ?? 0) > 0) return;
+          yield* Effect.try(() => {
+            NodeFS.rmSync(NodePath.join(root, name), { force: true });
+          });
+        }),
+      { discard: true, concurrency: 1 },
+    );
+  });
+
+  const listManagedStandaloneWorkspaces = Effect.fn("listManagedStandaloneWorkspaces")(
+    function* () {
+      return yield* Effect.try(() => {
+        const root = NodePath.join(serverConfig.stateDir, "standalone-workspaces");
+        if (!NodeFS.existsSync(root)) return [];
+        const rootStat = NodeFS.lstatSync(root);
+        if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) return [];
+        return NodeFS.readdirSync(root, { withFileTypes: true }).filter(
+          (entry) => entry.isDirectory() && !entry.isSymbolicLink(),
+        );
+      });
+    },
+  );
+
+  const sweepOrphanedStandaloneWorkspaces = Effect.fn("sweepOrphanedStandaloneWorkspaces")(
+    function* () {
+      const entries = yield* listManagedStandaloneWorkspaces();
+      const now = DateTime.toEpochMillis(yield* DateTime.now);
+      yield* Effect.forEach(
+        entries,
+        (entry) =>
+          Effect.gen(function* () {
+            const threadId = ThreadId.make(entry.name);
+            const state = yield* getThreadWorkspaceState(threadId);
+            if (Option.isSome(state)) {
+              if (state.value.deletedAt === null) return;
+              if (state.value.providerHistoryDeletedAt === null) return;
+              yield* deleteManagedStandaloneWorkspaceSafely(
+                threadId,
+                "standalone workspace sweep skipped managed deletion",
+              );
+              return;
+            }
+            const candidate = NodePath.join(
+              serverConfig.stateDir,
+              "standalone-workspaces",
+              entry.name,
+            );
+            const stat = NodeFS.lstatSync(candidate);
+            if (now - stat.mtimeMs < 60 * 60 * 1000) return;
+            yield* deleteManagedStandaloneWorkspaceSafely(
+              threadId,
+              "standalone workspace sweep skipped orphan deletion",
+            );
+          }).pipe(
+            Effect.catchCause((cause) =>
+              Cause.hasInterruptsOnly(cause)
+                ? Effect.failCause(cause)
+                : Effect.logDebug("standalone workspace sweep skipped entry", {
+                    entry: entry.name,
+                    cause: Cause.pretty(cause),
+                  }),
+            ),
+          ),
+        { discard: true, concurrency: 1 },
+      );
+    },
+  );
+
   const closeThreadTerminals = (threadId: ThreadDeletedEvent["payload"]["threadId"]) =>
     logCleanupCauseUnlessInterrupted({
       effect: terminalManager.close({ threadId, deleteHistory: true }),
@@ -188,13 +308,17 @@ const make = Effect.gen(function* () {
     const row = retentionRow.value;
     const coagent = yield* coagents.getByChild(threadId);
     yield* Effect.gen(function* () {
+      yield* logCleanupCauseUnlessInterrupted({
+        effect: providerService.stopSession({ threadId }),
+        message: "thread deletion cleanup skipped provider session stop",
+        threadId,
+      });
+      yield* deleteManagedStandaloneWorkspaceSafely(
+        threadId,
+        "thread deletion cleanup skipped standalone workspace removal",
+      );
       let providerHistoryDeleted = row.providerHistoryDeletedAt !== null;
       if (!providerHistoryDeleted) {
-        yield* logCleanupCauseUnlessInterrupted({
-          effect: providerService.stopSession({ threadId }),
-          message: "thread deletion cleanup skipped provider session stop",
-          threadId,
-        });
         const adapterDeleted = yield* providerService
           .deletePersistedThreadHistory(threadId)
           .pipe(Effect.orElseSucceed(() => false));
@@ -222,12 +346,16 @@ const make = Effect.gen(function* () {
       if (Option.isSome(coagent)) {
         yield* coagents.markProviderHistoryDeleted(threadId, deletedAt);
       }
-      yield* deleteStandaloneWorkspace(threadId, row.projectId);
       if (Option.isSome(coagent)) {
         yield* coagents.purgeDeleted(threadId);
       } else {
         yield* purgeDeletedThreadData(sql, threadId);
       }
+      yield* logCleanupCauseUnlessInterrupted({
+        effect: deleteThreadAttachments(threadId),
+        message: "thread deletion cleanup skipped attachment removal",
+        threadId,
+      });
       yield* sql`PRAGMA incremental_vacuum`;
     }).pipe(Effect.ensuring(Effect.ignore(closeThreadTerminals(threadId))));
   });
@@ -264,6 +392,18 @@ const make = Effect.gen(function* () {
       ),
     );
     yield* Effect.forEach(pending, (row) => worker.enqueue(row.threadId), { discard: true });
+    yield* forkParked(
+      sweepOrphanedStandaloneWorkspaces().pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.failCause(cause)
+            : Effect.logWarning("standalone workspace sweep failed", {
+                cause: Cause.pretty(cause),
+              }),
+        ),
+        Effect.repeat(Schedule.spaced(Duration.hours(6))),
+      ),
+    );
   });
 
   return {
