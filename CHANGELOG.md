@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0-beta.40 - 2026-11-29
+
+### Fixed
+
+- Thread Sync no longer drops durable messages when their turn row is missing; the message is exported and the dangling turn link is cleared.
+- Turn documents only reference messages that are actually part of the same snapshot.
+- Archived primary threads stay in the portable history, so archiving a thread now converges across hosts instead of leaving a copy that no host can pull or push.
+- Bumped the projection export encoding version so the corrected snapshots are republished.
+
 ## 2.0.0-beta.39 - 2026-11-29
 
 ### Fixed

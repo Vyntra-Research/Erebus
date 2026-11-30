@@ -37,7 +37,7 @@ import {
 const EXPORT_PAGE_SIZE = 128;
 // Bump when a projection row is encoded differently without a new thread event.
 // This invalidates cached source keys and republishes corrected snapshots.
-const PROJECTION_EXPORT_ENCODING_VERSION = 2;
+const PROJECTION_EXPORT_ENCODING_VERSION = 3;
 const decodeHeader = Schema.decodeUnknownSync(ThreadSyncV2ThreadHeader);
 const isThreadSyncError = Schema.is(ThreadSyncError);
 

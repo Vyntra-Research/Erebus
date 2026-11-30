@@ -5098,10 +5098,12 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
               ON pending.thread_id = turns.thread_id
               AND pending.message_id = turns.pending_message_id
               AND pending.role = 'user'
+              AND pending.is_streaming = 0
             LEFT JOIN projection_thread_messages AS assistant
               ON assistant.thread_id = turns.thread_id
               AND assistant.message_id = turns.assistant_message_id
               AND assistant.role = 'assistant'
+              AND assistant.is_streaming = 0
             LEFT JOIN projection_thread_proposed_plans AS source_plan
               ON source_plan.thread_id = turns.source_proposed_plan_thread_id
               AND source_plan.plan_id = turns.source_proposed_plan_id
@@ -5198,7 +5200,10 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             SELECT
               COALESCE(messages.sync_portable_id, messages.message_id) AS "messageId",
               messages.message_id AS "localMessageId",
-              COALESCE(linked_turn.sync_portable_id, messages.turn_id) AS "turnId",
+              CASE
+                WHEN linked_turn.turn_id IS NULL THEN NULL
+                ELSE COALESCE(linked_turn.sync_portable_id, messages.turn_id)
+              END AS "turnId",
               messages.role,
               messages.attachments_json AS "attachmentsJson",
               messages.created_at AS "createdAt",
@@ -5207,6 +5212,8 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             LEFT JOIN projection_turns AS linked_turn
               ON linked_turn.thread_id = messages.thread_id
               AND linked_turn.turn_id = messages.turn_id
+              AND linked_turn.completed_at IS NOT NULL
+              AND linked_turn.state IN ('interrupted', 'completed', 'error')
             WHERE messages.thread_id = ${input.threadId}
               AND messages.is_streaming = 0
               AND (
@@ -5214,17 +5221,6 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                 OR (
                   messages.attachments_json IS NOT NULL
                   AND messages.attachments_json <> '[]'
-                )
-              )
-              AND (
-                messages.turn_id IS NULL
-                OR EXISTS (
-                  SELECT 1
-                  FROM projection_turns AS turns
-                  WHERE turns.thread_id = messages.thread_id
-                    AND turns.turn_id = messages.turn_id
-                    AND turns.completed_at IS NOT NULL
-                    AND turns.state IN ('interrupted', 'completed', 'error')
                 )
               )
               AND (
@@ -5383,7 +5379,10 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             SELECT
               COALESCE(activities.sync_portable_id, activities.activity_id) AS "activityId",
               activities.activity_id AS "localActivityId",
-              COALESCE(linked_turn.sync_portable_id, activities.turn_id) AS "turnId",
+              CASE
+                WHEN linked_turn.turn_id IS NULL THEN NULL
+                ELSE COALESCE(linked_turn.sync_portable_id, activities.turn_id)
+              END AS "turnId",
               activities.tone,
               activities.kind,
               activities.sequence,
@@ -5392,6 +5391,8 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
             LEFT JOIN projection_turns AS linked_turn
               ON linked_turn.thread_id = activities.thread_id
               AND linked_turn.turn_id = activities.turn_id
+              AND linked_turn.completed_at IS NOT NULL
+              AND linked_turn.state IN ('interrupted', 'completed', 'error')
             WHERE activities.thread_id = ${input.threadId}
               AND (
                 COALESCE(activities.sequence, -1) > ${sequence}
