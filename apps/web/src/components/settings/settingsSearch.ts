@@ -89,6 +89,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/research",
   },
   {
+    id: "coagent-inherit",
+    title: "Co-agent model inheritance",
+    to: "/settings/research",
+  },
+  {
+    id: "coagent-model",
+    title: "Co-agent default model",
+    to: "/settings/research",
+  },
+  {
     id: "color-scheme",
     title: "Color scheme",
     to: "/settings/appearance",

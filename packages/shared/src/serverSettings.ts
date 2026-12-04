@@ -149,6 +149,7 @@ export function applyServerSettingsPatch(
     backgroundActivityProfile,
     backgroundActivity,
     modelInputLimits,
+    coagentDefaults,
     ...patchForMerge
   } = patch;
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
@@ -206,6 +207,19 @@ export function applyServerSettingsPatch(
       ? { providerInstances: patch.providerInstances }
       : {}),
     ...(modelInputLimits !== undefined ? { modelInputLimits } : {}),
+    ...(coagentDefaults !== undefined
+      ? {
+          coagentDefaults: {
+            inheritFromParent:
+              coagentDefaults.inheritFromParent ?? current.coagentDefaults.inheritFromParent,
+            ...(coagentDefaults.modelSelection !== undefined
+              ? { modelSelection: coagentDefaults.modelSelection }
+              : current.coagentDefaults.modelSelection !== undefined
+                ? { modelSelection: current.coagentDefaults.modelSelection }
+                : {}),
+          },
+        }
+      : {}),
     ...(patch.sourceControlWriterModelSelection !== undefined
       ? { sourceControlWriterModelSelection: patch.sourceControlWriterModelSelection }
       : {}),

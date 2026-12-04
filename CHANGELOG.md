@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-beta.43 - 2026-12-03
+
+### Added
+
+- Co-agent defaults in Settings: inherit the main agent's model and options, or choose a separate provider model with the reasoning effort, service tier, and Daybreak options that model supports.
+- `threads.spawn` accepts optional `model` and option values for one child. They default to the configured co-agent selection and are validated against the provider catalog.
+
 ## 2.0.0-beta.42 - 2026-11-30
 
 ### Fixed
