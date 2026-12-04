@@ -57,7 +57,7 @@ export const EREBUS_THREADS_DYNAMIC_TOOL = {
       type: "function",
       name: "spawn",
       description:
-        "Create one direct co-agent task and start its bounded assignment. blank starts with only the assignment and coordination contract; fork also includes a bounded copy of recent completed parent context. The child inherits the parent's linked project when present, standalone state otherwise, plus workspace, model, effort/runtime, interaction mode, and Erebus integrations. At most four direct co-agents may exist for one parent.",
+        "Create one direct co-agent task and start its bounded assignment. blank starts with only the assignment and coordination contract; fork also includes a bounded copy of recent completed parent context. The child inherits the parent's linked project when present, standalone state otherwise, plus workspace, interaction mode, and Erebus integrations. Its model and options use the configured co-agent default. Set `model` or `options` only when the user explicitly asked for a different model or reasoning effort. At most four direct co-agents may exist for one parent.",
       inputSchema: objectSchema(
         {
           mode: {
@@ -74,6 +74,17 @@ export const EREBUS_THREADS_DYNAMIC_TOOL = {
             maxLength: 12_000,
             description:
               "Concrete bounded assignment, expected output, relevant constraints, and stop condition.",
+          },
+          model: {
+            ...nonEmptyString,
+            description:
+              "Optional provider model slug for this child. Omit to use the configured co-agent default.",
+          },
+          options: {
+            type: "object",
+            additionalProperties: { type: ["string", "boolean"] },
+            description:
+              "Optional provider option values such as reasoningEffort, serviceTier, or cyberAccessProgram. Omit to use the configured defaults. Only set this when the user explicitly asked.",
           },
         },
         ["mode", "title", "task"],

@@ -1,17 +1,23 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ProviderInstanceId, type SelectProviderOptionDescriptor } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  type ProviderOptionDescriptor,
+  type ProviderOptionSelection,
+  type SelectProviderOptionDescriptor,
+} from "@t3tools/contracts";
 import {
   DEFAULT_RESEARCH_EVALUATOR_INSTANCE_ID,
   DEFAULT_RESEARCH_EVALUATOR_MODEL,
   DEFAULT_RESEARCH_EVALUATOR_REASONING_EFFORT,
 } from "@t3tools/contracts/settings";
-import { ScaleIcon } from "lucide-react";
+import { ScaleIcon, UsersIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { usePrimarySettings, useUpdatePrimarySettings } from "~/hooks/useSettings";
 import { primaryServerProvidersAtom } from "~/state/server";
 
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
 import {
   SettingResetButton,
   SettingsPageContainer,
@@ -44,12 +50,133 @@ interface EvaluatorModelOption {
   readonly option: SelectProviderOptionDescriptor | undefined;
 }
 
+interface CoagentModelOption {
+  readonly key: string;
+  readonly instanceId: ProviderInstanceId;
+  readonly model: string;
+  readonly label: string;
+  readonly providerLabel: string;
+  readonly descriptors: ReadonlyArray<ProviderOptionDescriptor>;
+}
+
+function defaultOptionSelections(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+): ProviderOptionSelection[] {
+  const selections: ProviderOptionSelection[] = [];
+  for (const descriptor of descriptors) {
+    if (descriptor.type === "select") {
+      const value =
+        descriptor.currentValue ??
+        descriptor.options.find((option) => option.isDefault)?.id ??
+        descriptor.options[0]?.id;
+      if (value !== undefined) selections.push({ id: descriptor.id, value });
+    } else if (descriptor.currentValue !== undefined) {
+      selections.push({ id: descriptor.id, value: descriptor.currentValue });
+    }
+  }
+  return selections;
+}
+
 export function ResearchSettings() {
   const research = usePrimarySettings((settings) => settings.researchSupervision);
+  const coagentDefaults = usePrimarySettings((settings) => settings.coagentDefaults);
   const providers = useAtomValue(primaryServerProvidersAtom);
   const updateSettings = useUpdatePrimarySettings();
   const updateResearch = (patch: Partial<typeof research>) =>
     updateSettings({ researchSupervision: patch });
+  const updateCoagents = (patch: Partial<typeof coagentDefaults>) =>
+    updateSettings({ coagentDefaults: patch });
+  const coagentModels = useMemo(() => {
+    const models: CoagentModelOption[] = [];
+    for (const provider of providers) {
+      if (
+        (provider.driver !== "codex" && provider.driver !== "opencode") ||
+        !provider.enabled ||
+        !provider.installed ||
+        provider.availability === "unavailable"
+      ) {
+        continue;
+      }
+      for (const model of provider.models) {
+        models.push({
+          key: modelKey(provider.instanceId, model.slug),
+          instanceId: provider.instanceId,
+          model: model.slug,
+          label: model.name,
+          providerLabel:
+            provider.displayName ?? (provider.driver === "opencode" ? "OpenCode" : "Codex"),
+          descriptors: model.capabilities?.optionDescriptors ?? [],
+        });
+      }
+    }
+    const selected = coagentDefaults.modelSelection;
+    if (
+      selected !== undefined &&
+      !models.some((model) => model.key === modelKey(selected.instanceId, selected.model))
+    ) {
+      models.push({
+        key: modelKey(selected.instanceId, selected.model),
+        instanceId: selected.instanceId,
+        model: selected.model,
+        label: selected.model,
+        providerLabel: selected.instanceId,
+        descriptors: [],
+      });
+    }
+    return models;
+  }, [coagentDefaults.modelSelection, providers]);
+  const selectedCoagentKey =
+    coagentDefaults.modelSelection === undefined
+      ? ""
+      : modelKey(coagentDefaults.modelSelection.instanceId, coagentDefaults.modelSelection.model);
+  const selectedCoagentModel = coagentModels.find((model) => model.key === selectedCoagentKey);
+  const coagentOptionDescriptors = selectedCoagentModel?.descriptors ?? [];
+  const coagentSelection = coagentDefaults.modelSelection;
+  const setCoagentOption = (id: string, value: string | boolean) => {
+    if (!coagentSelection) return;
+    const options = [
+      ...(coagentSelection.options ?? []).filter((option) => option.id !== id),
+      { id, value },
+    ];
+    updateCoagents({ modelSelection: { ...coagentSelection, options } });
+  };
+  const setCoagentModel = (key: string) => {
+    const model = coagentModels.find((candidate) => candidate.key === key);
+    if (!model) return;
+    const options = defaultOptionSelections(model.descriptors);
+    updateCoagents({
+      inheritFromParent: false,
+      modelSelection: {
+        instanceId: model.instanceId,
+        model: model.model,
+        ...(options.length > 0 ? { options } : {}),
+      },
+    });
+  };
+  const setInheritCoagents = (checked: boolean) => {
+    if (checked) {
+      updateCoagents({ inheritFromParent: true });
+      return;
+    }
+    if (coagentSelection !== undefined) {
+      updateCoagents({ inheritFromParent: false });
+      return;
+    }
+    const first = coagentModels[0];
+    if (!first) {
+      updateCoagents({ inheritFromParent: false });
+      return;
+    }
+    const options = defaultOptionSelections(first.descriptors);
+    updateCoagents({
+      inheritFromParent: false,
+      modelSelection: {
+        instanceId: first.instanceId,
+        model: first.model,
+        ...(options.length > 0 ? { options } : {}),
+      },
+    });
+  };
   const evaluatorModels = useMemo(() => {
     const models: EvaluatorModelOption[] = [];
     for (const provider of providers) {
@@ -212,6 +339,115 @@ export function ResearchSettings() {
             )
           }
         />
+      </SettingsSection>
+      <SettingsSection title="Co-agents" icon={<UsersIcon className="size-4" />}>
+        <SettingsRow
+          {...searchableSetting("coagent-inherit")}
+          description="New co-agents use the caller's model and options. Turn this off to choose a separate default."
+          title="Inherit from main agent"
+          control={
+            <Switch
+              aria-label="Inherit co-agent model from main agent"
+              checked={coagentDefaults.inheritFromParent}
+              onCheckedChange={setInheritCoagents}
+            />
+          }
+        />
+        {coagentDefaults.inheritFromParent ? (
+          <p className="px-3 pb-3 text-xs text-muted-foreground">
+            Co-agents use the main agent&apos;s model, reasoning effort, service tier, and Daybreak
+            setting.
+          </p>
+        ) : (
+          <>
+            <SettingsRow
+              {...searchableSetting("coagent-model")}
+              description="Default model for new co-agents. Options below come from the selected model's provider."
+              title="Default model"
+              control={
+                <Select
+                  value={selectedCoagentKey}
+                  onValueChange={(value) => value && setCoagentModel(value)}
+                >
+                  <SelectTrigger aria-label="Co-agent default model" className="w-full sm:w-64">
+                    <SelectValue>{selectedCoagentModel?.label ?? "Choose a model"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {coagentModels.map((model) => (
+                      <SelectItem hideIndicator key={model.key} value={model.key}>
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate">{model.label}</span>
+                          <code className="truncate text-[10px] text-muted-foreground">
+                            {model.providerLabel} · {model.model}
+                          </code>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+            {coagentOptionDescriptors.map((descriptor) => {
+              const current = coagentSelection?.options?.find(
+                (option) => option.id === descriptor.id,
+              )?.value;
+              if (descriptor.type === "select") {
+                const value =
+                  typeof current === "string"
+                    ? current
+                    : (descriptor.currentValue ??
+                      descriptor.options.find((option) => option.isDefault)?.id ??
+                      descriptor.options[0]?.id ??
+                      "");
+                const label =
+                  descriptor.options.find((option) => option.id === value)?.label ?? value;
+                return (
+                  <SettingsRow
+                    description={descriptor.description ?? "Supported by the selected model."}
+                    key={descriptor.id}
+                    title={descriptor.label}
+                    control={
+                      <Select
+                        value={value}
+                        onValueChange={(next) => next && setCoagentOption(descriptor.id, next)}
+                      >
+                        <SelectTrigger
+                          aria-label={`Co-agent ${descriptor.label}`}
+                          className="w-full sm:w-48"
+                        >
+                          <SelectValue>{label}</SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup align="end" alignItemWithTrigger={false}>
+                          {descriptor.options.map((option) => (
+                            <SelectItem hideIndicator key={option.id} value={option.id}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                    }
+                  />
+                );
+              }
+              return (
+                <SettingsRow
+                  description={descriptor.description ?? "Supported by the selected model."}
+                  key={descriptor.id}
+                  title={descriptor.label}
+                  control={
+                    <Switch
+                      aria-label={`Co-agent ${descriptor.label}`}
+                      checked={
+                        typeof current === "boolean" ? current : (descriptor.currentValue ?? false)
+                      }
+                      onCheckedChange={(checked) => setCoagentOption(descriptor.id, checked)}
+                    />
+                  }
+                />
+              );
+            })}
+          </>
+        )}
       </SettingsSection>
     </SettingsPageContainer>
   );

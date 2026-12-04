@@ -5,8 +5,10 @@ import {
   IsoDateTime,
   MessageId,
   ThreadId,
+  type ModelSelection,
   type OrchestrationThread,
   type OrchestrationThreadShell,
+  type ProviderOptionSelection,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -18,6 +20,8 @@ import type * as CodexSchema from "effect-codex-app-server/schema";
 
 import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
 import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
 import { isErebusThreadsToolCall } from "../coagentTools.ts";
 import { CoagentRegistry, type CoagentThreadLink } from "../Services/CoagentRegistry.ts";
 import {
@@ -39,6 +43,10 @@ const spawnInput = Schema.Struct({
   mode: Schema.Literals(["blank", "fork"]),
   title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
   task: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(12_000)),
+  model: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))),
+  options: Schema.optional(
+    Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])),
+  ),
 });
 const sendInput = Schema.Struct({
   threadId: ThreadId,
@@ -192,6 +200,7 @@ const principalInstructions = (isChild: boolean) =>
         "- Use the provider's native subagents for vertical parallel work that supports the same task. A co-agent may use its own native subagents inside its assigned sink.",
         "- The same Erebus evidence, anti-tunnel, Post-AI Blind-Spot, realism, dedupe, and safe-execution rules apply to the parent, every co-agent, and every native subagent.",
         "- Use blank by default. Use fork only when recent completed conversation is required; fork context is bounded and explicitly historical.",
+        "- Model and options inherit the configured co-agent default. Pass `model` or `options` only when the user explicitly asked for a different model, reasoning effort, service tier, or Daybreak mode for that child.",
         "- You alone own the native goal, Judge submissions, synthesis, validation, and user communication. Co-agents return evidence; they do not manage those controls.",
         "- Co-agent handbacks arrive as <erebus_coagent_message> follow-ups. You can also collect the latest canonical handback with threads.wait or threads.list; list includes it for settled children. Treat it as the child's canonical handback, verify it before synthesis, and do not poll.",
         "- Use threads.send only for a material scope update or dependency. Interrupt only for recovery or a clear scope violation, not to micromanage valid work.",
@@ -203,6 +212,131 @@ const make = Effect.gen(function* () {
   const registry = yield* CoagentRegistry;
   const engine = yield* OrchestrationEngineService;
   const projections = yield* ProjectionSnapshotQuery;
+  const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
+  const serverSettings = yield* Effect.serviceOption(ServerSettingsService);
+
+  const resolveChildModelSelection = Effect.fn("CoagentToolController.resolveChildModelSelection")(
+    function* (
+      callerSelection: ModelSelection,
+      input: {
+        readonly model?: string | undefined;
+        readonly options?: Readonly<Record<string, string | boolean>> | undefined;
+      },
+    ) {
+      const settings = Option.isSome(serverSettings)
+        ? yield* serverSettings.value.getSettings
+        : undefined;
+      const defaults = settings?.coagentDefaults;
+      const configuredDefault =
+        defaults?.inheritFromParent === false ? defaults.modelSelection : undefined;
+      const usingConfiguredDefault =
+        configuredDefault !== undefined && input.model === undefined && input.options === undefined;
+      const base = configuredDefault ?? callerSelection;
+      if (input.model === undefined && input.options === undefined && !usingConfiguredDefault) {
+        return { ok: true as const, selection: base };
+      }
+      if (Option.isNone(providerRegistry)) {
+        return {
+          ok: true as const,
+          selection: {
+            instanceId: base.instanceId,
+            model: input.model ?? base.model,
+            ...(input.options
+              ? {
+                  options: Object.entries(input.options).map(([id, value]) => ({ id, value })),
+                }
+              : base.options
+                ? { options: base.options }
+                : {}),
+          } satisfies ModelSelection,
+        };
+      }
+
+      const providers = yield* providerRegistry.value.getProviders;
+      const provider = providers.find((candidate) => candidate.instanceId === base.instanceId);
+      if (!provider) {
+        if (usingConfiguredDefault) {
+          return { ok: true as const, selection: callerSelection };
+        }
+        return {
+          ok: false as const,
+          message: `The co-agent provider instance '${base.instanceId}' is unavailable.`,
+          issues: providers.map((candidate) => candidate.instanceId),
+        };
+      }
+      const modelSlug = input.model ?? base.model;
+      const model = provider.models.find((candidate) => candidate.slug === modelSlug);
+      if (!model) {
+        if (usingConfiguredDefault) {
+          return { ok: true as const, selection: callerSelection };
+        }
+        return {
+          ok: false as const,
+          message: `Model '${modelSlug}' is not available for provider '${base.instanceId}'.`,
+          issues: provider.models.slice(0, 30).map((candidate) => candidate.slug),
+        };
+      }
+      if (usingConfiguredDefault) {
+        return { ok: true as const, selection: base };
+      }
+
+      const descriptors = model.capabilities?.optionDescriptors ?? [];
+      const descriptorById = new Map(descriptors.map((descriptor) => [descriptor.id, descriptor]));
+      const requested = input.options ?? {};
+      const unknown = Object.keys(requested).filter((id) => !descriptorById.has(id));
+      if (unknown.length > 0) {
+        return {
+          ok: false as const,
+          message: `Unknown model option${unknown.length === 1 ? "" : "s"}: ${unknown.join(", ")}.`,
+          issues: descriptors.map((descriptor) => descriptor.id),
+        };
+      }
+
+      const modelChanged = input.model !== undefined && input.model !== base.model;
+      const inherited = new Map(
+        (base.options ?? []).map((option) => [option.id, option.value] as const),
+      );
+      const options: ProviderOptionSelection[] = [];
+      for (const descriptor of descriptors) {
+        const requestedValue = requested[descriptor.id];
+        const value =
+          requestedValue ??
+          (modelChanged ? undefined : inherited.get(descriptor.id)) ??
+          (descriptor.type === "select"
+            ? (descriptor.currentValue ?? descriptor.options.find((option) => option.isDefault)?.id)
+            : (descriptor.currentValue ?? false));
+        if (value === undefined) continue;
+        if (descriptor.type === "select") {
+          if (
+            typeof value !== "string" ||
+            !descriptor.options.some((option) => option.id === value)
+          ) {
+            return {
+              ok: false as const,
+              message: `Option '${descriptor.id}' does not accept '${String(value)}'.`,
+              issues: descriptor.options.map((option) => option.id),
+            };
+          }
+        } else if (typeof value !== "boolean") {
+          return {
+            ok: false as const,
+            message: `Option '${descriptor.id}' expects true or false.`,
+            issues: [descriptor.id],
+          };
+        }
+        options.push({ id: descriptor.id, value });
+      }
+
+      return {
+        ok: true as const,
+        selection: {
+          instanceId: base.instanceId,
+          model: modelSlug,
+          ...(options.length > 0 ? { options } : {}),
+        } satisfies ModelSelection,
+      };
+    },
+  );
 
   const getThreadShell = Effect.fn("CoagentToolController.getThreadShell")(function* (
     threadId: ThreadId,
@@ -383,6 +517,14 @@ const make = Effect.gen(function* () {
                 `parentThreadId=${childLink.parentThreadId}`,
               ]);
             }
+            const resolvedModelSelection = yield* resolveChildModelSelection(
+              caller.modelSelection,
+              input,
+            );
+            if (!resolvedModelSelection.ok) {
+              return failure(resolvedModelSelection.message, resolvedModelSelection.issues);
+            }
+            const childModelSelection = resolvedModelSelection.selection;
             const forkSource =
               input.mode === "fork" ? yield* getThreadDetail(context.threadId) : undefined;
             if (input.mode === "fork" && !forkSource) {
@@ -419,7 +561,7 @@ const make = Effect.gen(function* () {
                   threadId: childThreadId,
                   projectId: context.projectId,
                   title: input.title.trim(),
-                  modelSelection: caller.modelSelection,
+                  modelSelection: childModelSelection,
                   runtimeMode: caller.runtimeMode,
                   interactionMode: caller.interactionMode,
                   branch: caller.branch,
@@ -436,7 +578,7 @@ const make = Effect.gen(function* () {
                     text: prompt,
                     attachments: [],
                   },
-                  modelSelection: caller.modelSelection,
+                  modelSelection: childModelSelection,
                   titleSeed: input.title.trim(),
                   runtimeMode: caller.runtimeMode,
                   interactionMode: caller.interactionMode,
@@ -469,8 +611,8 @@ const make = Effect.gen(function* () {
               threadId: childThreadId,
               parentThreadId: context.threadId,
               mode: input.mode,
+              modelSelection: childModelSelection,
               inherited: {
-                modelSelection: caller.modelSelection,
                 runtimeMode: caller.runtimeMode,
                 interactionMode: caller.interactionMode,
                 branch: caller.branch,

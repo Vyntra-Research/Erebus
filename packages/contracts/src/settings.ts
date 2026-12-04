@@ -732,6 +732,16 @@ export const ModelInputLimit = Schema.Struct({
 });
 export type ModelInputLimit = typeof ModelInputLimit.Type;
 
+export const CoagentDefaultsSettings = Schema.Struct({
+  /**
+   * When true, co-agents inherit the caller's model selection. When false,
+   * `modelSelection` supplies the default for new co-agents.
+   */
+  inheritFromParent: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  modelSelection: Schema.optionalKey(ModelSelection),
+});
+export type CoagentDefaultsSettings = typeof CoagentDefaultsSettings.Type;
+
 export const ServerSettings = Schema.Struct({
   // Legacy token-by-token assistant output. Deliberately a fresh key (was
   // `enableAssistantStreaming`): decoding drops the old key, so everyone,
@@ -755,6 +765,7 @@ export const ServerSettings = Schema.Struct({
   agentPersonaPreset: AgentPersonaPreset.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_PERSONA_PRESET)),
   ),
+  coagentDefaults: CoagentDefaultsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   researchSupervision: ResearchSupervisionSettings,
   pentestModules: PentestModulesSettings,
   backgroundActivity: BackgroundActivitySettings,
@@ -983,6 +994,12 @@ export const ServerSettingsPatch = Schema.Struct({
   enableProviderUpdateChecks: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   agentPersonaPreset: Schema.optionalKey(AgentPersonaPreset),
+  coagentDefaults: Schema.optionalKey(
+    Schema.Struct({
+      inheritFromParent: Schema.optionalKey(Schema.Boolean),
+      modelSelection: Schema.optionalKey(ModelSelection),
+    }),
+  ),
   researchSupervision: Schema.optionalKey(
     Schema.Struct({
       evaluatorInstanceId: Schema.optionalKey(ProviderInstanceId),
