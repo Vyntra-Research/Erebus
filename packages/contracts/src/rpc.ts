@@ -371,6 +371,7 @@ export const WS_METHODS = {
   webRuntimeGetWebSocket: "webRuntime.getWebSocket",
   webRuntimeListGaps: "webRuntime.listGaps",
   webRuntimeGetMap: "webRuntime.getMap",
+  webRuntimeExportObsidian: "webRuntime.exportObsidian",
   webRuntimeGetNeighborhood: "webRuntime.getNeighborhood",
   webRuntimeListAnnotations: "webRuntime.listAnnotations",
   webRuntimeGetAnnotation: "webRuntime.getAnnotation",
@@ -603,6 +604,12 @@ export const WsWebRuntimeGetMapRpc = Rpc.make(WS_METHODS.webRuntimeGetMap, {
 export const WsWebRuntimeGetNeighborhoodRpc = Rpc.make(WS_METHODS.webRuntimeGetNeighborhood, {
   payload: WebRuntime.WebRuntimeNeighborhoodInput,
   success: WebRuntime.WebRuntimeGraphNeighborhood,
+  error: WebRuntimeRpcError,
+});
+
+export const WsWebRuntimeExportObsidianRpc = Rpc.make(WS_METHODS.webRuntimeExportObsidian, {
+  payload: WebRuntime.WebRuntimeObsidianExportInput,
+  success: WebRuntime.WebRuntimeObsidianExportResult,
   error: WebRuntimeRpcError,
 });
 
@@ -1529,6 +1536,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWebRuntimeListGapsRpc,
   WsWebRuntimeGetMapRpc,
   WsWebRuntimeGetNeighborhoodRpc,
+  WsWebRuntimeExportObsidianRpc,
   WsWebRuntimeListAnnotationsRpc,
   WsWebRuntimeGetAnnotationRpc,
   WsWebRuntimeAnnotateRpc,

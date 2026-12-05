@@ -130,6 +130,7 @@ import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as ThreadSync from "./threadSync/ThreadSyncService.ts";
 import * as WebRuntimeClient from "./webRuntime/WebRuntimeClient.ts";
+import { exportObsidianVault } from "./webRuntime/ObsidianExport.ts";
 import * as MicroVmRuntime from "./microVm/MicroVmRuntime.ts";
 import {
   decodeWebRuntimeResponse,
@@ -586,6 +587,11 @@ const makeWsRpcLayer = (
                   message: "Web runtime is not installed.",
                 }),
               ),
+            activeWorkspaceRoot: Effect.fail(
+              new WebRuntimeClient.WebRuntimeUnavailable({
+                message: "Web runtime is not installed.",
+              }),
+            ),
             requestJsonForWorkspace: () =>
               Effect.fail(
                 new WebRuntimeClient.WebRuntimeUnavailable({
@@ -2039,6 +2045,12 @@ const makeWsRpcLayer = (
                 inScopeOnly: input.inScopeOnly,
               }),
             ),
+            { "rpc.aggregate": "webRuntime" },
+          ),
+        [WS_METHODS.webRuntimeExportObsidian]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.webRuntimeExportObsidian,
+            exportObsidianVault({ runtime: webRuntime, options: input }),
             { "rpc.aggregate": "webRuntime" },
           ),
         [WS_METHODS.webRuntimeListAnnotations]: (input) =>

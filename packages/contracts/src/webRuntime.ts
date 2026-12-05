@@ -397,6 +397,23 @@ export const WebRuntimeNeighborhoodInput = Schema.Struct({
 });
 export type WebRuntimeNeighborhoodInput = typeof WebRuntimeNeighborhoodInput.Type;
 
+export const WebRuntimeObsidianExportInput = Schema.Struct({
+  directory: Schema.optionalKey(TrimmedNonEmptyString),
+  includeBodies: Schema.optionalKey(Schema.Boolean),
+  maxExchangesPerNode: Schema.optionalKey(
+    Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 10 })),
+  ),
+});
+export type WebRuntimeObsidianExportInput = typeof WebRuntimeObsidianExportInput.Type;
+
+export const WebRuntimeObsidianExportResult = Schema.Struct({
+  directory: Schema.String,
+  nodeCount: NonNegativeInt,
+  edgeCount: NonNegativeInt,
+  noteCount: NonNegativeInt,
+});
+export type WebRuntimeObsidianExportResult = typeof WebRuntimeObsidianExportResult.Type;
+
 export const WebRuntimeAnnotationTargetType = Schema.Literals([
   "observation",
   "websocket_event",
