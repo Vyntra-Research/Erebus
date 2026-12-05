@@ -2606,6 +2606,7 @@ describe("agent browser access", () => {
         connectionForWorkspace: () => Effect.die("unused"),
         requestJsonForWorkspace: () => Effect.die("unused"),
         requestTextForWorkspace: () => Effect.die("unused"),
+        activeWorkspaceRoot: Effect.die("unused"),
       });
       const issued = yield* startSessionWith(
         false,
@@ -2635,6 +2636,7 @@ describe("agent browser access", () => {
         connectionForWorkspace: () => Effect.die("unused"),
         requestJsonForWorkspace: () => Effect.die("unused"),
         requestTextForWorkspace: () => Effect.die("unused"),
+        activeWorkspaceRoot: Effect.die("unused"),
       });
       const parentThreadId = asThreadId("thread-web-parent");
       const childThreadId = asThreadId("thread-web-coagent");

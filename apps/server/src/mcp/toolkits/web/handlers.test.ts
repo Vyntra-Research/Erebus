@@ -58,6 +58,7 @@ const workspaceRuntime = (runtime: LegacyWebRuntime) =>
     connectionForWorkspace: () => runtime.connection,
     requestJsonForWorkspace: (_workspaceRoot, path, request) => runtime.requestJson(path, request),
     requestTextForWorkspace: (_workspaceRoot, path, request) => runtime.requestText(path, request),
+    activeWorkspaceRoot: Effect.succeed("/workspace"),
   });
 
 interface PreviewCall {

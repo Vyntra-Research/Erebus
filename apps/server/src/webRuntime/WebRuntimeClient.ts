@@ -159,6 +159,8 @@ export class WebRuntimeClient extends Context.Service<
       path: string,
       request?: WebRuntimeRequest,
     ) => Effect.Effect<unknown, WebRuntimeUnavailable | WebRuntimeRequestFailed>;
+    /** Workspace root of the most recently used runtime, for workspace-scoped exports. */
+    readonly activeWorkspaceRoot: Effect.Effect<string, WebRuntimeUnavailable>;
     readonly requestText: (
       path: string,
       request?: WebRuntimeRequest,
@@ -717,12 +719,15 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
         requestTextForWorkspace(runtime.workspaceRoot, requestPath, input),
       ),
     );
+  const activeWorkspaceRoot: WebRuntimeClient["Service"]["activeWorkspaceRoot"] =
+    activeRuntime.pipe(Effect.map((runtime) => runtime.workspaceRoot));
 
   return WebRuntimeClient.of({
     health,
     connection,
     requestJson,
     requestText,
+    activeWorkspaceRoot,
     connectionForWorkspace,
     requestJsonForWorkspace,
     requestTextForWorkspace,

@@ -22,6 +22,7 @@ import {
 } from "@t3tools/contracts";
 import {
   AlertTriangle,
+  Boxes,
   Braces,
   CircleStop,
   Copy,
@@ -564,6 +565,9 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
   const createPairing = useAtomCommand(webRuntimeEnvironment.createExtensionPairing, {
     reportFailure: false,
   });
+  const exportObsidian = useAtomCommand(webRuntimeEnvironment.exportObsidian, {
+    reportFailure: false,
+  });
   const endSession = useAtomCommand(webRuntimeEnvironment.endSession, { reportFailure: false });
   const startProxy = useAtomCommand(webRuntimeEnvironment.startProxy, { reportFailure: false });
   const stopProxy = useAtomCommand(webRuntimeEnvironment.stopProxy, { reportFailure: false });
@@ -581,6 +585,29 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
     reportFailure: false,
   });
   const replay = useAtomCommand(webRuntimeEnvironment.replay, { reportFailure: false });
+  const [exportingObsidian, setExportingObsidian] = useState(false);
+
+  const handleExportObsidian = useCallback(async () => {
+    if (exportingObsidian) return;
+    setExportingObsidian(true);
+    try {
+      const result = await exportObsidian({
+        environmentId,
+        input: { includeBodies: true, maxExchangesPerNode: 2 },
+      });
+      if (result._tag === "Success") {
+        toastManager.add({
+          type: "success",
+          title: "Obsidian vault exported",
+          description: result.value.directory,
+        });
+      } else {
+        showOperationFailure("Obsidian export failed", result);
+      }
+    } finally {
+      setExportingObsidian(false);
+    }
+  }, [environmentId, exportObsidian, exportingObsidian]);
 
   const refreshProfiles = useCallback(async () => {
     if (!previewBridge) return;
@@ -1924,12 +1951,26 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
             </div>
           ) : null}
           {tab === "map" ? (
-            <Input
-              value={mapKind}
-              onChange={(event) => setMapKind(event.target.value)}
-              placeholder="Node kind (host, path, parameter…)"
-              className="h-7 text-xs"
-            />
+            <div className="flex gap-2">
+              <Input
+                value={mapKind}
+                onChange={(event) => setMapKind(event.target.value)}
+                placeholder="Node kind (host, path, parameter…)"
+                className="h-7 min-w-0 flex-1 text-xs"
+              />
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="h-7 shrink-0 gap-1.5"
+                aria-busy={exportingObsidian || undefined}
+                disabled={exportingObsidian}
+                onClick={() => void handleExportObsidian()}
+              >
+                <Boxes className="size-3.5" />
+                {exportingObsidian ? "Exporting…" : "Export Obsidian"}
+              </Button>
+            </div>
           ) : null}
         </div>
       ) : null}

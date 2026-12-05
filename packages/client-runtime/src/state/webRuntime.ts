@@ -176,6 +176,12 @@ export function createWebRuntimeEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.targetType, input.targetId]),
       },
     }),
+    exportObsidian: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:web-runtime:export-obsidian",
+      tag: WS_METHODS.webRuntimeExportObsidian,
+      scheduler: evidenceScheduler,
+      concurrency: serialPerEnvironment,
+    }),
     updateAnnotation: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:web-runtime:update-annotation",
       tag: WS_METHODS.webRuntimeUpdateAnnotation,

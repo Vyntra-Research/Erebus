@@ -1,0 +1,502 @@
+// @effect-diagnostics nodeBuiltinImport:off - the vault exporter writes app-owned Markdown files.
+import * as NodeCrypto from "node:crypto";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+
+import {
+  WebRuntimeAnnotation,
+  WebRuntimeExchangeDetail,
+  WebRuntimeGraphNeighborhood,
+  WebRuntimeGraphPage,
+  WebRuntimeRpcError,
+  WebRuntimeTrafficPage,
+  type WebRuntimeGraphEdge,
+  type WebRuntimeGraphNode,
+  type WebRuntimeObsidianExportInput,
+  type WebRuntimeObsidianExportResult,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
+import * as Schema from "effect/Schema";
+
+import { decodeWebRuntimeResponse, webRuntimeRpcFailure } from "./WebRuntimeBridge.ts";
+import type { WebRuntimeClient } from "./WebRuntimeClient.ts";
+
+const GRAPH_KINDS = ["host", "origin", "route", "operation", "parameter", "websocket"] as const;
+const GRAPH_PAGE_LIMIT = 500;
+const MAX_EXCHANGES_PER_NODE = 2;
+const MAX_TOTAL_EXCHANGES = 200;
+const BODY_PREVIEW_LIMIT = 2_000;
+const HEADER_PREVIEW_LIMIT = 4_000;
+const EXPORT_MARKER = ".erebus-obsidian-export.json";
+const EXPORT_VERSION = 1;
+const KIND_DIRS: Readonly<Record<string, string>> = {
+  host: "hosts",
+  origin: "origins",
+  route: "routes",
+  operation: "operations",
+  parameter: "parameters",
+  websocket: "websockets",
+};
+
+interface ExportNode extends WebRuntimeGraphNode {
+  readonly inScope: boolean;
+  readonly file: string;
+}
+
+interface ExportEvidence {
+  readonly detail: WebRuntimeExchangeDetail;
+}
+
+function hashSuffix(value: string): string {
+  return NodeCrypto.createHash("sha256").update(value).digest("hex").slice(0, 8);
+}
+
+function slugPart(value: string): string {
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 52);
+  return slug.length > 0 ? slug : "node";
+}
+
+function nodeFile(kind: string, label: string, id: string): string {
+  const directory = KIND_DIRS[kind] ?? "nodes";
+  return `${directory}/${slugPart(label)}-${hashSuffix(id)}`;
+}
+
+function vaultLink(node: ExportNode, label = node.label): string {
+  return `[[${node.file}|${label.replaceAll("]", "\\]")}]]`;
+}
+
+function yamlString(value: string): string {
+  return JSON.stringify(value);
+}
+
+function truncate(value: string, limit: number): string {
+  return value.length <= limit
+    ? value
+    : `${value.slice(0, limit)}\n… truncated (${value.length} bytes)`;
+}
+
+function headerBlock(
+  headers: ReadonlyArray<{ readonly name: string; readonly value: string }>,
+): string {
+  if (headers.length === 0) return "_None._";
+  return `\`\`\`http\n${truncate(
+    headers.map((header) => `${header.name}: ${header.value}`).join("\n"),
+    HEADER_PREVIEW_LIMIT,
+  )}\n\`\`\``;
+}
+
+function bodyBlock(body: WebRuntimeExchangeDetail["requestBody"], includeBodies: boolean): string {
+  if (body === null) return "_No body._";
+  const details = [
+    `state: ${body.state}`,
+    `size: ${body.capturedSize}/${body.originalSize} bytes`,
+    ...(body.mime ? [`mime: ${body.mime}`] : []),
+    ...(body.reason ? [`reason: ${body.reason}`] : []),
+  ];
+  const preview =
+    includeBodies && body.textPreview
+      ? `\n\n\`\`\`\n${truncate(body.textPreview, BODY_PREVIEW_LIMIT)}\n\`\`\``
+      : "";
+  return `${details.join("  \n")}${preview}`;
+}
+
+function parseOperation(
+  canonicalKey: string,
+): { method: string; host: string; path: string } | null {
+  if (!canonicalKey.startsWith("operation:")) return null;
+  const remainder = canonicalKey.slice("operation:".length);
+  const separator = remainder.indexOf(":");
+  if (separator <= 0) return null;
+  const method = remainder.slice(0, separator).toUpperCase();
+  const urlText = remainder.slice(separator + 1);
+  try {
+    const url = new URL(urlText);
+    return { method, host: url.host, path: url.pathname };
+  } catch {
+    return null;
+  }
+}
+
+function noteFrontmatter(node: ExportNode): string {
+  return [
+    "---",
+    "type: erebus-web-node",
+    `kind: ${node.kind}`,
+    `nodeId: ${yamlString(node.id)}`,
+    `canonicalKey: ${yamlString(node.canonicalKey)}`,
+    `label: ${yamlString(node.label)}`,
+    `firstSeen: ${yamlString(node.firstSeen)}`,
+    `lastSeen: ${yamlString(node.lastSeen)}`,
+    `evidenceCount: ${node.evidenceCount}`,
+    `exportVersion: ${EXPORT_VERSION}`,
+    "tags:",
+    "  - erebus",
+    `  - ${node.kind}`,
+    ...(node.inScope ? ["  - in-scope"] : []),
+    "---",
+  ].join("\n");
+}
+
+function edgeLine(
+  direction: "out" | "in",
+  edge: WebRuntimeGraphEdge,
+  nodesById: ReadonlyMap<string, ExportNode>,
+): string | null {
+  const otherId = direction === "out" ? edge.targetId : edge.sourceId;
+  const other = nodesById.get(otherId);
+  if (!other) return null;
+  return `- ${direction === "out" ? "→" : "←"} \`${edge.kind}\` ${vaultLink(other)}`;
+}
+
+function renderNote(input: {
+  readonly node: ExportNode;
+  readonly nodesById: ReadonlyMap<string, ExportNode>;
+  readonly edges: ReadonlyArray<WebRuntimeGraphEdge>;
+  readonly annotations: ReadonlyArray<{
+    readonly body: string;
+    readonly tags: ReadonlyArray<string>;
+  }>;
+  readonly evidence: ReadonlyArray<ExportEvidence>;
+  readonly includeBodies: boolean;
+}): string {
+  const { node } = input;
+  const outgoing = input.edges.filter((edge) => edge.sourceId === node.id);
+  const incoming = input.edges.filter((edge) => edge.targetId === node.id);
+  const edgeLines = [
+    ...outgoing
+      .map((edge) => edgeLine("out", edge, input.nodesById))
+      .filter((line): line is string => line !== null),
+    ...incoming
+      .map((edge) => edgeLine("in", edge, input.nodesById))
+      .filter((line): line is string => line !== null),
+  ];
+  const sections = [noteFrontmatter(node), `# ${node.label}`, ""];
+
+  if (edgeLines.length > 0) {
+    sections.push("## Connections", "", ...edgeLines, "");
+  }
+
+  sections.push("## Metadata", "", "```json", JSON.stringify(node.metadata, null, 2), "```", "");
+
+  if (input.annotations.length > 0) {
+    sections.push("## Notes", "");
+    for (const annotation of input.annotations) {
+      sections.push(
+        annotation.tags.length > 0
+          ? `> ${annotation.body.replaceAll("\n", "\n> ")}\n>\n> ${annotation.tags.map((tag) => `#${tag}`).join(" ")}`
+          : `> ${annotation.body.replaceAll("\n", "\n> ")}`,
+        "",
+      );
+    }
+  }
+
+  if (input.evidence.length > 0) {
+    sections.push("## Evidence", "");
+    for (const { detail } of input.evidence) {
+      const summary = detail.summary;
+      sections.push(
+        `### ${summary.method} ${summary.url} — ${summary.status ?? "no response"}`,
+        "",
+        `Captured: ${summary.capturedAt}  `,
+        `Scope: ${summary.scope}  `,
+        `Duration: ${summary.durationMs ?? "unknown"} ms`,
+        "",
+        "**Request headers**",
+        "",
+        headerBlock(detail.requestHeaders),
+        "",
+        "**Request body**",
+        "",
+        bodyBlock(detail.requestBody, input.includeBodies),
+        "",
+        "**Response headers**",
+        "",
+        headerBlock(detail.responseHeaders),
+        "",
+        "**Response body**",
+        "",
+        bodyBlock(detail.responseBody, input.includeBodies),
+        "",
+      );
+      if (detail.error) {
+        sections.push(`> Error: ${detail.error}`, "");
+      }
+    }
+  }
+
+  return `${sections.join("\n").trimEnd()}\n`;
+}
+
+const ensureDirectory = (directory: string): Effect.Effect<void, WebRuntimeRpcError> =>
+  Effect.tryPromise({
+    try: () => NodeFSP.mkdir(directory, { recursive: true }),
+    catch: (cause) =>
+      new WebRuntimeRpcError({
+        code: "unavailable",
+        operation: "export Obsidian vault",
+        message: `Could not create ${directory}: ${String(cause)}`,
+      }),
+  }).pipe(Effect.asVoid);
+
+const writeText = (file: string, text: string): Effect.Effect<void, WebRuntimeRpcError> =>
+  Effect.tryPromise({
+    try: () => NodeFSP.writeFile(file, text, "utf8"),
+    catch: (cause) =>
+      new WebRuntimeRpcError({
+        code: "unavailable",
+        operation: "export Obsidian vault",
+        message: `Could not write ${file}: ${String(cause)}`,
+      }),
+  }).pipe(Effect.asVoid);
+
+const readMarker = (directory: string): Effect.Effect<string | null> =>
+  Effect.tryPromise({
+    try: async () => {
+      try {
+        return await NodeFSP.readFile(NodePath.join(directory, EXPORT_MARKER), "utf8");
+      } catch {
+        return null;
+      }
+    },
+    catch: () => null,
+  }).pipe(Effect.orElseSucceed(() => null));
+
+const targetDirectory = (workspaceRoot: string, requested: string | undefined): string => {
+  if (!requested || requested.trim().length === 0) {
+    return NodePath.join(workspaceRoot, "web-obsidian");
+  }
+  return NodePath.isAbsolute(requested)
+    ? NodePath.resolve(requested)
+    : NodePath.resolve(workspaceRoot, requested);
+};
+
+const markerText = (generatedAt: string): string =>
+  JSON.stringify({ version: EXPORT_VERSION, generatedAt });
+
+export const exportObsidianVault = (input: {
+  readonly runtime: WebRuntimeClient["Service"];
+  readonly options: WebRuntimeObsidianExportInput;
+}): Effect.Effect<WebRuntimeObsidianExportResult, WebRuntimeRpcError> =>
+  Effect.gen(function* () {
+    const workspaceRoot = yield* input.runtime.activeWorkspaceRoot.pipe(
+      Effect.mapError((error) => webRuntimeRpcFailure("export Obsidian vault", error)),
+    );
+    const directory = targetDirectory(workspaceRoot, input.options.directory);
+    const marker = yield* readMarker(directory);
+    if (marker === null) {
+      const existing = yield* Effect.promise(() =>
+        NodeFSP.readdir(directory).catch(() => [] as string[]),
+      );
+      if (existing.length > 0) {
+        return yield* new WebRuntimeRpcError({
+          code: "unavailable",
+          operation: "export Obsidian vault",
+          message: `Refusing to overwrite ${directory}: it exists without an Erebus export marker.`,
+        });
+      }
+    }
+
+    const requestGraph = (path: string) =>
+      input.runtime.requestJsonForWorkspace(workspaceRoot, path).pipe(
+        Effect.mapError((error) => webRuntimeRpcFailure("export Obsidian vault", error)),
+        Effect.flatMap((value) =>
+          decodeWebRuntimeResponse("export Obsidian vault", WebRuntimeGraphPage, value),
+        ),
+      );
+    const requestNeighborhood = (id: string) =>
+      input.runtime
+        .requestJsonForWorkspace(workspaceRoot, `/v1/map/${encodeURIComponent(id)}`)
+        .pipe(
+          Effect.mapError((error) => webRuntimeRpcFailure("export Obsidian vault", error)),
+          Effect.flatMap((value) =>
+            decodeWebRuntimeResponse("export Obsidian vault", WebRuntimeGraphNeighborhood, value),
+          ),
+        );
+
+    const pages = yield* Effect.forEach(
+      GRAPH_KINDS,
+      (kind) => requestGraph(`/v1/map?limit=${GRAPH_PAGE_LIMIT}&kind=${kind}`),
+      { concurrency: 3 },
+    );
+    const scopedPages = yield* Effect.forEach(
+      GRAPH_KINDS,
+      (kind) => requestGraph(`/v1/map?limit=${GRAPH_PAGE_LIMIT}&kind=${kind}&inScopeOnly=true`),
+      { concurrency: 3 },
+    );
+    const inScopeIds = new Set(scopedPages.flatMap((page) => page.nodes.map((node) => node.id)));
+    const nodesById = new Map<string, ExportNode>();
+    for (const node of pages.flatMap((page) => page.nodes)) {
+      nodesById.set(node.id, {
+        ...node,
+        inScope: inScopeIds.has(node.id),
+        file: nodeFile(node.kind, node.label, node.id),
+      });
+    }
+
+    const edgeCenters = [...nodesById.values()].filter(
+      (node) => node.kind === "origin" || node.kind === "operation" || node.kind === "websocket",
+    );
+    const neighborhoods = yield* Effect.forEach(
+      edgeCenters,
+      (node) => requestNeighborhood(node.id),
+      { concurrency: 4 },
+    );
+    const edges = new Map<string, WebRuntimeGraphEdge>();
+    for (const neighborhood of neighborhoods) {
+      for (const edge of neighborhood.edges) {
+        edges.set(`${edge.sourceId}\u0000${edge.targetId}\u0000${edge.kind}`, edge);
+      }
+    }
+
+    const annotations = yield* input.runtime
+      .requestJsonForWorkspace(workspaceRoot, "/v1/annotations?limit=500")
+      .pipe(
+        Effect.mapError((error) => webRuntimeRpcFailure("export Obsidian vault", error)),
+        Effect.flatMap((value) =>
+          decodeWebRuntimeResponse(
+            "export Obsidian vault",
+            Schema.Array(WebRuntimeAnnotation),
+            value,
+          ),
+        ),
+      );
+    const annotationsByNode = new Map<
+      string,
+      Array<{ body: string; tags: ReadonlyArray<string> }>
+    >();
+    for (const annotation of annotations) {
+      if (annotation.targetType !== "graph_node") continue;
+      const list = annotationsByNode.get(annotation.targetId) ?? [];
+      list.push({ body: annotation.body, tags: annotation.tags });
+      annotationsByNode.set(annotation.targetId, list);
+    }
+
+    const perNode = Math.min(input.options.maxExchangesPerNode ?? MAX_EXCHANGES_PER_NODE, 10);
+    const evidenceByNode = new Map<string, ExportEvidence[]>();
+    let remaining = MAX_TOTAL_EXCHANGES;
+    for (const node of nodesById.values()) {
+      if (node.kind !== "operation" || perNode === 0 || remaining <= 0) continue;
+      const parsed = parseOperation(node.canonicalKey);
+      if (!parsed) continue;
+      const query = new URLSearchParams({
+        limit: String(Math.min(perNode, remaining)),
+        method: parsed.method,
+        host: parsed.host,
+        path: parsed.path,
+      });
+      const traffic = yield* input.runtime
+        .requestJsonForWorkspace(workspaceRoot, `/v1/traffic?${query.toString()}`)
+        .pipe(
+          Effect.mapError((error) => webRuntimeRpcFailure("export Obsidian vault", error)),
+          Effect.flatMap((value) =>
+            decodeWebRuntimeResponse("export Obsidian vault", WebRuntimeTrafficPage, value),
+          ),
+        );
+      const evidence: ExportEvidence[] = [];
+      for (const item of traffic.items.slice(0, Math.min(perNode, remaining))) {
+        const detail = yield* input.runtime
+          .requestJsonForWorkspace(workspaceRoot, `/v1/traffic/${encodeURIComponent(item.id)}`)
+          .pipe(
+            Effect.mapError((error) => webRuntimeRpcFailure("export Obsidian vault", error)),
+            Effect.flatMap((value) =>
+              decodeWebRuntimeResponse("export Obsidian vault", WebRuntimeExchangeDetail, value),
+            ),
+          );
+        evidence.push({ detail });
+        remaining -= 1;
+      }
+      if (evidence.length > 0) evidenceByNode.set(node.id, evidence);
+    }
+
+    yield* ensureDirectory(directory);
+    for (const kind of GRAPH_KINDS) {
+      yield* ensureDirectory(NodePath.join(directory, KIND_DIRS[kind] ?? "nodes"));
+    }
+
+    const written = new Set<string>();
+    let noteCount = 0;
+    for (const node of nodesById.values()) {
+      const file = NodePath.join(directory, `${node.file}.md`);
+      const text = renderNote({
+        node,
+        nodesById,
+        edges: [...edges.values()],
+        annotations: annotationsByNode.get(node.id) ?? [],
+        evidence: evidenceByNode.get(node.id) ?? [],
+        includeBodies: input.options.includeBodies ?? true,
+      });
+      yield* writeText(file, text);
+      written.add(file);
+      noteCount += 1;
+    }
+
+    const generatedAt = DateTime.formatIso(yield* DateTime.now);
+    const hostNodes = [...nodesById.values()]
+      .filter((node) => node.kind === "host")
+      .sort((left, right) => left.label.localeCompare(right.label));
+    const indexText = [
+      "---",
+      "type: erebus-web-index",
+      `exportVersion: ${EXPORT_VERSION}`,
+      "tags:",
+      "  - erebus",
+      "  - web-map",
+      "---",
+      "# Erebus web map",
+      "",
+      `Nodes: ${nodesById.size} · Edges: ${edges.size} · Generated: ${generatedAt}`,
+      "",
+      "## Hosts",
+      "",
+      ...(hostNodes.length > 0
+        ? hostNodes.map((node) => `- ${vaultLink(node)} (${node.evidenceCount} observations)`)
+        : ["_No hosts captured._"]),
+      "",
+      "## Kinds",
+      "",
+      ...GRAPH_KINDS.map((kind) => {
+        const count = [...nodesById.values()].filter((node) => node.kind === kind).length;
+        return `- ${kind}: ${count}`;
+      }),
+    ].join("\n");
+    yield* writeText(NodePath.join(directory, "index.md"), `${indexText}\n`);
+    written.add(NodePath.join(directory, "index.md"));
+    noteCount += 1;
+
+    const cleanDirectory = async (current: string, isRoot: boolean): Promise<void> => {
+      const entries = await NodeFSP.readdir(current, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        const full = NodePath.join(current, entry.name);
+        if (entry.isDirectory()) {
+          if (Object.values(KIND_DIRS).includes(entry.name)) await cleanDirectory(full, false);
+          continue;
+        }
+        if (!isRoot && entry.isFile() && entry.name.endsWith(".md") && !written.has(full)) {
+          await NodeFSP.rm(full, { force: true });
+        }
+      }
+    };
+    yield* Effect.tryPromise({
+      try: () => cleanDirectory(directory, true),
+      catch: (cause) =>
+        new WebRuntimeRpcError({
+          code: "unavailable",
+          operation: "export Obsidian vault",
+          message: `Could not clean stale notes in ${directory}: ${String(cause)}`,
+        }),
+    });
+
+    yield* writeText(NodePath.join(directory, EXPORT_MARKER), markerText(generatedAt));
+
+    return {
+      directory,
+      nodeCount: nodesById.size,
+      edgeCount: edges.size,
+      noteCount,
+    };
+  }).pipe(Effect.withSpan("webRuntime.exportObsidianVault"));

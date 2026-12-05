@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-beta.45 - 2026-12-05
+
+### Added
+
+- **Export Obsidian** in the web capture Map tab. It builds a linked Markdown vault from the captured graph: one note per host, origin, route, operation, parameter, and WebSocket, with connections, metadata, Erebus annotations, and representative request/response headers and body previews. The vault defaults to `<workspace>/web-obsidian` and refuses to overwrite an unmarked directory.
+
+### Fixed
+
+- Standalone co-agents now share the parent's workspace and web capture graph.
+
 ## 2.0.0-beta.44 - 2026-12-05
 
 ### Fixed
