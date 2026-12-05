@@ -736,11 +736,30 @@ const make = Effect.gen(function* () {
     readonly id: ThreadId;
     readonly projectId: ProjectId | null;
     readonly worktreePath: string | null;
+    readonly coagent?: { readonly parentThreadId: ThreadId } | null;
   }) {
     if (thread.worktreePath) return thread.worktreePath;
     if (thread.projectId !== null) {
       const project = yield* resolveProject(thread.projectId);
       if (project?.workspaceRoot) return project.workspaceRoot;
+    }
+    const parentThreadId = thread.coagent?.parentThreadId;
+    if (parentThreadId !== undefined) {
+      const parent = yield* resolveThreadShell(parentThreadId);
+      if (parent) {
+        if (parent.worktreePath) return parent.worktreePath;
+        if (parent.projectId !== null) {
+          const parentProject = yield* resolveProject(parent.projectId);
+          if (parentProject?.workspaceRoot) return parentProject.workspaceRoot;
+        }
+        const parentWorkspace = path.join(
+          serverConfig.stateDir,
+          "standalone-workspaces",
+          parent.id,
+        );
+        yield* fileSystem.makeDirectory(parentWorkspace, { recursive: true });
+        return parentWorkspace;
+      }
     }
     const workspaceRoot = path.join(serverConfig.stateDir, "standalone-workspaces", thread.id);
     yield* fileSystem.makeDirectory(workspaceRoot, { recursive: true });

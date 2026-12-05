@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.44 - 2026-12-05
+
+### Fixed
+
+- Standalone co-agents now run in the parent task's managed workspace. They see the same files and the same `<workspace>\.erebus\web` capture runtime, so their HTTP and WebSocket evidence joins the parent's graph. Project-linked co-agents already shared it.
+
 ## 2.0.0-beta.43 - 2026-12-03
 
 ### Added
