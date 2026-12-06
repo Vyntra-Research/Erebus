@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.46 - 2026-12-05
+
+### Fixed
+
+- The web capture panel now activates and queries the open thread's workspace before loading status, sessions, scopes, traffic, and the map. Standalone threads and their co-agents now show the same captures in the panel instead of a stale runtime-unavailable state.
+
 ## 2.0.0-beta.45 - 2026-12-05
 
 ### Added

@@ -6944,7 +6944,10 @@ function ChatViewContent(props: ChatViewProps) {
       />
     ) : activeRightPanelSurface?.kind === "web-security" ? (
       <Suspense fallback={null}>
-        <WebSecurityPanel environmentId={activeThreadRef.environmentId} />
+        <WebSecurityPanel
+          environmentId={activeThreadRef.environmentId}
+          threadId={activeThreadRef.threadId}
+        />
       </Suspense>
     ) : activeRightPanelSurface?.kind === "agents" ? (
       <AgentsPanel

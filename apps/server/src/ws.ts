@@ -31,6 +31,7 @@ import {
   type OrchestrationEvent,
   type OrchestrationShellStreamEvent,
   type OrchestrationShellStreamItem,
+  type OrchestrationThreadShell,
   type OrchestrationThreadStreamItem,
   OrchestrationGetFullThreadDiffError,
   OrchestrationGetSnapshotError,
@@ -2031,6 +2032,69 @@ const makeWsRpcLayer = (
                 inScopeOnly: input.inScopeOnly,
               }),
             ),
+            { "rpc.aggregate": "webRuntime" },
+          ),
+        [WS_METHODS.webRuntimeUseThread]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.webRuntimeUseThread,
+            Effect.gen(function* () {
+              const loadThread = (
+                threadId: ThreadId,
+              ): Effect.Effect<Option.Option<OrchestrationThreadShell>> =>
+                projectionSnapshotQuery
+                  .getThreadShellById(threadId)
+                  .pipe(Effect.catch(() => Effect.succeed(Option.none())));
+
+              const resolveWorkspace = (thread: {
+                readonly id: ThreadId;
+                readonly projectId: ProjectId | null;
+                readonly worktreePath: string | null;
+                readonly coagent?: { readonly parentThreadId: ThreadId } | null;
+              }): Effect.Effect<string> =>
+                Effect.gen(function* () {
+                  if (thread.worktreePath) return thread.worktreePath;
+                  if (thread.projectId !== null) {
+                    const project = yield* projectionSnapshotQuery
+                      .getProjectShellById(thread.projectId)
+                      .pipe(Effect.catch(() => Effect.succeed(Option.none())));
+                    const projectValue = Option.getOrUndefined(project);
+                    if (projectValue?.workspaceRoot) return projectValue.workspaceRoot;
+                  }
+                  const parentThreadId = thread.coagent?.parentThreadId;
+                  if (parentThreadId !== undefined) {
+                    const parent = Option.getOrUndefined(yield* loadThread(parentThreadId));
+                    if (parent) {
+                      if (parent.worktreePath) return parent.worktreePath;
+                      if (parent.projectId !== null) {
+                        const parentProject = Option.getOrUndefined(
+                          yield* projectionSnapshotQuery
+                            .getProjectShellById(parent.projectId)
+                            .pipe(Effect.catch(() => Effect.succeed(Option.none()))),
+                        );
+                        if (parentProject?.workspaceRoot) return parentProject.workspaceRoot;
+                      }
+                      return path.join(config.stateDir, "standalone-workspaces", parent.id);
+                    }
+                  }
+                  return path.join(config.stateDir, "standalone-workspaces", thread.id);
+                });
+
+              const thread = Option.getOrUndefined(yield* loadThread(input.threadId));
+              if (!thread) {
+                return yield* new WebRuntimeContract.WebRuntimeRpcError({
+                  code: "request_failed",
+                  operation: "use thread workspace",
+                  message: "The thread is not available in this environment.",
+                });
+              }
+              const workspaceRoot = yield* resolveWorkspace(thread);
+              yield* webRuntime
+                .connectionForWorkspace(workspaceRoot)
+                .pipe(
+                  Effect.mapError((error) => webRuntimeRpcFailure("use thread workspace", error)),
+                );
+              return { workspaceRoot };
+            }),
             { "rpc.aggregate": "webRuntime" },
           ),
         [WS_METHODS.webRuntimeGetNeighborhood]: (input) =>

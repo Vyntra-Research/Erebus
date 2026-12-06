@@ -86,6 +86,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.webRuntimeGetWebSocket]: AuthOrchestrationReadScope,
   [WS_METHODS.webRuntimeListGaps]: AuthOrchestrationReadScope,
   [WS_METHODS.webRuntimeGetMap]: AuthOrchestrationReadScope,
+  [WS_METHODS.webRuntimeUseThread]: AuthOrchestrationReadScope,
   [WS_METHODS.webRuntimeExportObsidian]: AuthOrchestrationReadScope,
   [WS_METHODS.webRuntimeGetNeighborhood]: AuthOrchestrationReadScope,
   [WS_METHODS.webRuntimeListAnnotations]: AuthOrchestrationReadScope,

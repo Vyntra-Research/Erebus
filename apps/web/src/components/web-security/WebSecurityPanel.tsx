@@ -6,6 +6,7 @@ import {
   type DesktopPreviewBrowserProfile,
   type DesktopPreviewBrowserProfileId,
   type EnvironmentId,
+  type ThreadId,
   type WebRuntimeCaptureGap,
   type WebRuntimeCaptureSession,
   type WebRuntimeAnnotation,
@@ -92,6 +93,7 @@ function createScopeRuleDraft(
 
 interface WebSecurityPanelProps {
   environmentId: EnvironmentId;
+  threadId: ThreadId;
 }
 
 const EMPTY_STATUS: WebRuntimeHealth = {
@@ -448,7 +450,7 @@ function AnnotationEditor(props: {
   );
 }
 
-export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
+export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelProps) {
   const environment = useEnvironment(environmentId);
   const browserIntegrationLocal =
     environment !== null &&
@@ -553,6 +555,7 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
   });
   const listGaps = useAtomQueryRunner(webRuntimeEnvironment.gaps, { reportFailure: false });
   const getMap = useAtomQueryRunner(webRuntimeEnvironment.map, { reportFailure: false });
+  const useThread = useAtomCommand(webRuntimeEnvironment.useThread, { reportFailure: false });
   const getNeighborhood = useAtomQueryRunner(webRuntimeEnvironment.neighborhood, {
     reportFailure: false,
   });
@@ -631,6 +634,7 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
     const requestId = refreshRequestRef.current + 1;
     refreshRequestRef.current = requestId;
     void refreshProfiles();
+    const runtime = await useThread({ environmentId, input: { threadId } });
     const target = { environmentId, input: {} } as const;
     const [nextStatus, nextSessions, nextScopes] = await Promise.all([
       getStatus(target),
@@ -638,7 +642,8 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
       listScopes(target),
     ]);
     if (requestId !== refreshRequestRef.current) return;
-    const errors: string[] = [];
+    const errors: string[] =
+      runtime._tag === "Failure" ? [`Runtime: ${commandError(runtime)}`] : [];
     if (nextStatus._tag === "Success") {
       const currentSessions =
         nextSessions._tag === "Success" ? nextSessions.value : sessionsRef.current;
@@ -695,12 +700,15 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
     listScopes,
     listSessions,
     refreshProfiles,
+    threadId,
+    useThread,
   ]);
 
   const refreshEvidence = useCallback(async () => {
     const contextGeneration = evidenceContextGenerationRef.current;
     const requestId = evidenceRefreshRequestRef.current + 1;
     evidenceRefreshRequestRef.current = requestId;
+    await useThread({ environmentId, input: { threadId } });
     const sessionId = selectedSessionId ?? undefined;
     const graphRequest = selectedGraphNodeId
       ? getNeighborhood({
@@ -843,9 +851,11 @@ export function WebSecurityPanel({ environmentId }: WebSecurityPanelProps) {
     scopeFilter,
     search,
     selectedSessionId,
+    threadId,
     trafficHost,
     trafficPath,
     trafficStatus,
+    useThread,
     webSocketConnection,
     webSocketDirection,
     webSocketKind,

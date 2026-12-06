@@ -38,6 +38,12 @@ export function createWebRuntimeEnvironmentAtoms<R, E>(
       tag: WS_METHODS.webRuntimeListSessions,
       staleTimeMs: 2_000,
     }),
+    useThread: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:web-runtime:use-thread",
+      tag: WS_METHODS.webRuntimeUseThread,
+      scheduler: evidenceScheduler,
+      concurrency: serialPerEnvironment,
+    }),
     extensionClients: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:web-runtime:extension-clients",
       tag: WS_METHODS.webRuntimeListExtensionClients,
