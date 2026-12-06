@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/unstable/rpc/Rpc";
 import * as RpcGroup from "effect/unstable/rpc/RpcGroup";
 
-import { TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ExternalLauncherError, LaunchEditorInput } from "./editor.ts";
 import {
   AuthAccessStreamError,
@@ -371,6 +371,7 @@ export const WS_METHODS = {
   webRuntimeGetWebSocket: "webRuntime.getWebSocket",
   webRuntimeListGaps: "webRuntime.listGaps",
   webRuntimeGetMap: "webRuntime.getMap",
+  webRuntimeUseThread: "webRuntime.useThread",
   webRuntimeExportObsidian: "webRuntime.exportObsidian",
   webRuntimeGetNeighborhood: "webRuntime.getNeighborhood",
   webRuntimeListAnnotations: "webRuntime.listAnnotations",
@@ -598,6 +599,12 @@ export const WsWebRuntimeListGapsRpc = Rpc.make(WS_METHODS.webRuntimeListGaps, {
 export const WsWebRuntimeGetMapRpc = Rpc.make(WS_METHODS.webRuntimeGetMap, {
   payload: WebRuntime.WebRuntimeGraphQuery,
   success: WebRuntime.WebRuntimeGraphPage,
+  error: WebRuntimeRpcError,
+});
+
+export const WsWebRuntimeUseThreadRpc = Rpc.make(WS_METHODS.webRuntimeUseThread, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: Schema.Struct({ workspaceRoot: Schema.String }),
   error: WebRuntimeRpcError,
 });
 
@@ -1535,6 +1542,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsWebRuntimeGetWebSocketRpc,
   WsWebRuntimeListGapsRpc,
   WsWebRuntimeGetMapRpc,
+  WsWebRuntimeUseThreadRpc,
   WsWebRuntimeGetNeighborhoodRpc,
   WsWebRuntimeExportObsidianRpc,
   WsWebRuntimeListAnnotationsRpc,
