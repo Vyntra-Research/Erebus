@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.51 - 2026-12-06
+
+### Fixed
+
+- Switching a Codex provider instance no longer resets the thread's model options to their defaults. Compatible reasoning effort, service tier, and Daybreak selections now carry across the switch, and switching back restores the thread's saved options.
+
 ## 2.0.0-beta.50 - 2026-12-06
 
 ### Added

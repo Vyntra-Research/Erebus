@@ -213,7 +213,10 @@ import {
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useThreadActions } from "../hooks/useThreadActions";
-import { resolveAppModelSelectionForInstance } from "../modelSelection";
+import {
+  preserveCompatibleModelOptions,
+  resolveAppModelSelectionForInstance,
+} from "../modelSelection";
 import { confirmTerminalClose, isTerminalCloseConfirmPending } from "../lib/terminalCloseConfirm";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import {
@@ -6638,9 +6641,36 @@ function ChatViewContent(props: ChatViewProps) {
         scheduleComposerFocus();
         return;
       }
+      const targetModel = entry?.models.find((candidate) => candidate.slug === resolvedModel);
+      const targetDescriptors = targetModel?.capabilities?.optionDescriptors ?? [];
+      const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
+      const previousInstanceId =
+        composerActiveProvider ??
+        activeThread.session?.providerInstanceId ??
+        activeThread.modelSelection.instanceId;
+      const targetDraftSelection = draft?.modelSelectionByProvider?.[instanceId];
+      const targetThreadSelection =
+        activeThread.modelSelection.instanceId === instanceId ||
+        activeThread.session?.providerInstanceId === instanceId
+          ? activeThread.modelSelection
+          : undefined;
+      const previousSelection =
+        draft?.modelSelectionByProvider?.[previousInstanceId] ??
+        (activeThread.modelSelection.instanceId === previousInstanceId
+          ? activeThread.modelSelection
+          : undefined);
+      const optionSource = targetDraftSelection?.options?.length
+        ? targetDraftSelection.options
+        : targetThreadSelection?.options?.length
+          ? targetThreadSelection.options
+          : previousInstanceId !== instanceId
+            ? previousSelection?.options
+            : undefined;
+      const preservedOptions = preserveCompatibleModelOptions(optionSource, targetDescriptors);
       const nextModelSelection: ModelSelection = {
         instanceId,
         model: resolvedModel,
+        ...(preservedOptions.length > 0 ? { options: preservedOptions } : {}),
       };
       const modelChangeBlockReason = getStartedThreadModelChangeBlockReason({
         providers: providerStatuses,
@@ -6667,6 +6697,8 @@ function ChatViewContent(props: ChatViewProps) {
     },
     [
       activeThread,
+      composerActiveProvider,
+      composerDraftTarget,
       lockedProvider,
       scheduleComposerFocus,
       setComposerDraftModelSelection,

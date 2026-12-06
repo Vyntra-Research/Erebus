@@ -5,6 +5,7 @@ import { createModelSelection } from "@t3tools/shared/model";
 import { deriveProviderInstanceEntries } from "./providerInstances";
 import {
   getAppModelOptionsForInstance,
+  preserveCompatibleModelOptions,
   resolveAppModelSelectionForInstance,
   resolveAppModelSelectionState,
   resolvePlanAgentHealPatch,
@@ -58,6 +59,54 @@ function settingsWithProviderInstances(): UnifiedSettings {
 }
 
 describe("instance-scoped model selection", () => {
+  it("preserves compatible reasoning, service tier, and Daybreak options across a provider switch", () => {
+    const descriptors = [
+      {
+        id: "reasoningEffort",
+        label: "Reasoning",
+        type: "select" as const,
+        options: [
+          { id: "low", label: "Low" },
+          { id: "xhigh", label: "Extra High" },
+        ],
+      },
+      {
+        id: "serviceTier",
+        label: "Service Tier",
+        type: "select" as const,
+        options: [
+          { id: "default", label: "Standard" },
+          { id: "priority", label: "Fast" },
+        ],
+      },
+      {
+        id: "cyberAccessProgram",
+        label: "Daybreak",
+        type: "select" as const,
+        options: [
+          { id: "standard", label: "Standard" },
+          { id: "daybreakBlue", label: "Daybreak Blue" },
+        ],
+      },
+    ];
+
+    expect(
+      preserveCompatibleModelOptions(
+        [
+          { id: "reasoningEffort", value: "xhigh" },
+          { id: "serviceTier", value: "priority" },
+          { id: "cyberAccessProgram", value: "daybreakBlue" },
+          { id: "unknown", value: "drop" },
+        ],
+        descriptors,
+      ),
+    ).toEqual([
+      { id: "reasoningEffort", value: "xhigh" },
+      { id: "serviceTier", value: "priority" },
+      { id: "cyberAccessProgram", value: "daybreakBlue" },
+    ]);
+  });
+
   it("keeps Daybreak availability on supported Codex picker options", () => {
     const slugs = ["gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"];
     const baseProvider = provider({ instanceId: "codex", models: slugs });

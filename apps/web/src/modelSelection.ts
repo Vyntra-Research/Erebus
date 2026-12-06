@@ -5,6 +5,8 @@ import {
   type ModelSelection,
   ProviderDriverKind,
   ProviderInstanceId,
+  type ProviderOptionDescriptor,
+  type ProviderOptionSelection,
   type ServerProvider,
   type ServerSettingsPatch,
 } from "@t3tools/contracts";
@@ -68,6 +70,30 @@ function readInstanceCustomModels(
     { readonly customModels: ReadonlyArray<string> } | undefined
   >;
   return legacyProviders[driverKind]?.customModels ?? [];
+}
+
+/**
+ * Carry model options across a provider-instance switch, dropping values the
+ * target model does not describe. Without this, moving a Codex thread from one
+ * instance to another silently falls back to every model default.
+ */
+export function preserveCompatibleModelOptions(
+  options: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+): ProviderOptionSelection[] {
+  const preserved: ProviderOptionSelection[] = [];
+  for (const option of options ?? []) {
+    const descriptor = descriptors.find((candidate) => candidate.id === option.id);
+    if (!descriptor) continue;
+    if (descriptor.type === "select") {
+      if (descriptor.options.some((choice) => choice.id === option.value)) {
+        preserved.push({ id: option.id, value: option.value });
+      }
+    } else if (typeof option.value === "boolean") {
+      preserved.push({ id: option.id, value: option.value });
+    }
+  }
+  return preserved;
 }
 
 export interface AppModelOption {
