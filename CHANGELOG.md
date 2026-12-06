@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.49 - 2026-12-06
+
+### Fixed
+
+- Obsidian exports of large or merged captures now include every captured map node. Routes, operations, and parameters are fetched per host instead of being truncated to the 500 most recent nodes per kind.
+
 ## 2.0.0-beta.48 - 2026-12-05
 
 ### Changed
