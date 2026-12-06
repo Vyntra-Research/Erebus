@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.48 - 2026-12-05
+
+### Changed
+
+- Obsidian notes now use readable file names (`hosts/example-com`, `routes/root`, `operations/get-s-js`, `parameters/query-alpha`) instead of a hash suffix. A short hash is added only when two nodes in the same kind share a name.
+
 ## 2.0.0-beta.47 - 2026-12-05
 
 ### Added

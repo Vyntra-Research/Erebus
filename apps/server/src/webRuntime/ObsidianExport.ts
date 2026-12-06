@@ -61,9 +61,20 @@ function slugPart(value: string): string {
   return slug.length > 0 ? slug : "node";
 }
 
-function nodeFile(kind: string, label: string, id: string): string {
-  const directory = KIND_DIRS[kind] ?? "nodes";
-  return `${directory}/${slugPart(label)}-${hashSuffix(id)}`;
+function readableNodeSlug(node: WebRuntimeGraphNode): string {
+  if (node.kind === "route") {
+    return node.label === "/" ? "root" : slugPart(node.label);
+  }
+  if (node.kind === "parameter") {
+    const metadata =
+      node.metadata !== null && typeof node.metadata === "object"
+        ? (node.metadata as Record<string, unknown>)
+        : {};
+    const location = typeof metadata.location === "string" ? metadata.location : "";
+    const name = typeof metadata.name === "string" ? metadata.name : node.label;
+    return slugPart(location ? `${location}-${name}` : name);
+  }
+  return slugPart(node.label);
 }
 
 function vaultLink(node: ExportNode, label = node.label): string {
@@ -461,12 +472,19 @@ export const exportObsidianVault = (input: {
       { concurrency: 3 },
     );
     const inScopeIds = new Set(scopedPages.flatMap((page) => page.nodes.map((node) => node.id)));
+    const usedNames = new Map<string, Set<string>>();
     const nodesById = new Map<string, ExportNode>();
     for (const node of pages.flatMap((page) => page.nodes)) {
+      const directory = KIND_DIRS[node.kind] ?? "nodes";
+      const names = usedNames.get(directory) ?? new Set<string>();
+      const base = readableNodeSlug(node);
+      const name = names.has(base) ? `${base}-${hashSuffix(node.id)}` : base;
+      names.add(name);
+      usedNames.set(directory, names);
       nodesById.set(node.id, {
         ...node,
         inScope: inScopeIds.has(node.id),
-        file: nodeFile(node.kind, node.label, node.id),
+        file: `${directory}/${name}`,
       });
     }
 
