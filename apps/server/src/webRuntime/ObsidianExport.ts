@@ -61,6 +61,19 @@ function slugPart(value: string): string {
   return slug.length > 0 ? slug : "node";
 }
 
+function graphPartitionHost(node: WebRuntimeGraphNode): string | null {
+  if (node.kind === "host") {
+    const label = node.label.trim().toLowerCase();
+    return label.length > 0 ? label : null;
+  }
+  if (node.kind !== "origin") return null;
+  try {
+    return new URL(node.label).host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function readableNodeSlug(node: WebRuntimeGraphNode): string {
   if (node.kind === "route") {
     return node.label === "/" ? "root" : slugPart(node.label);
@@ -461,20 +474,56 @@ export const exportObsidianVault = (input: {
           ),
         );
 
-    const pages = yield* Effect.forEach(
-      GRAPH_KINDS,
-      (kind) => requestGraph(`/v1/map?limit=${GRAPH_PAGE_LIMIT}&kind=${kind}`),
+    const graphPath = (kind: string, text?: string, inScopeOnly = false): string => {
+      const query = new URLSearchParams({ limit: String(GRAPH_PAGE_LIMIT), kind });
+      if (text !== undefined) query.set("text", text);
+      if (inScopeOnly) query.set("inScopeOnly", "true");
+      return `/v1/map?${query.toString()}`;
+    };
+    const structuralKinds = ["host", "origin", "websocket"] as const;
+    const partitionedKinds = ["route", "operation", "parameter"] as const;
+    // Host and origin pages are bounded well below the page limit in practice.
+    // Routes, operations, and parameters can exceed it, so fetch them per host
+    // to keep every captured node in the export instead of only the most recent
+    // 500. The map text filter matches the host inside canonical URLs.
+    const structuralPages = yield* Effect.forEach(
+      structuralKinds,
+      (kind) => requestGraph(graphPath(kind)),
       { concurrency: 3 },
     );
-    const scopedPages = yield* Effect.forEach(
-      GRAPH_KINDS,
-      (kind) => requestGraph(`/v1/map?limit=${GRAPH_PAGE_LIMIT}&kind=${kind}&inScopeOnly=true`),
+    const scopedStructuralPages = yield* Effect.forEach(
+      structuralKinds,
+      (kind) => requestGraph(graphPath(kind, undefined, true)),
       { concurrency: 3 },
     );
+    const partitionHosts = new Set<string>();
+    for (const node of structuralPages.flatMap((page) => page.nodes)) {
+      const host = graphPartitionHost(node);
+      if (host !== null) partitionHosts.add(host);
+    }
+    const partitionRequests = partitionedKinds.flatMap((kind) =>
+      [...partitionHosts].map((host) => ({ kind, host })),
+    );
+    const partitionPages = yield* Effect.forEach(
+      partitionRequests,
+      ({ kind, host }) => requestGraph(graphPath(kind, `://${host}`)),
+      { concurrency: 8 },
+    );
+    const scopedPartitionPages = yield* Effect.forEach(
+      partitionRequests,
+      ({ kind, host }) => requestGraph(graphPath(kind, `://${host}`, true)),
+      { concurrency: 8 },
+    );
+    const pages = [...structuralPages, ...partitionPages];
+    const scopedPages = [...scopedStructuralPages, ...scopedPartitionPages];
     const inScopeIds = new Set(scopedPages.flatMap((page) => page.nodes.map((node) => node.id)));
+    const uniqueNodes = new Map<string, WebRuntimeGraphNode>();
+    for (const page of pages) {
+      for (const node of page.nodes) uniqueNodes.set(node.id, node);
+    }
     const usedNames = new Map<string, Set<string>>();
     const nodesById = new Map<string, ExportNode>();
-    for (const node of pages.flatMap((page) => page.nodes)) {
+    for (const node of uniqueNodes.values()) {
       const directory = KIND_DIRS[node.kind] ?? "nodes";
       const names = usedNames.get(directory) ?? new Set<string>();
       const base = readableNodeSlug(node);
@@ -494,7 +543,7 @@ export const exportObsidianVault = (input: {
     const neighborhoods = yield* Effect.forEach(
       edgeCenters,
       (node) => requestNeighborhood(node.id),
-      { concurrency: 4 },
+      { concurrency: 8 },
     );
     const edges = new Map<string, WebRuntimeGraphEdge>();
     for (const neighborhood of neighborhoods) {
