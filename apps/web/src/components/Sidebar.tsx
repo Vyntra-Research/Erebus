@@ -1318,14 +1318,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
                 <TooltipTrigger
                   render={
                     <span
-                      aria-label={`Co-agent (${thread.coagent.creationMode})`}
-                      className="inline-flex shrink-0 items-center text-red-500/80"
+                      aria-label={
+                        thread.coagent.kind === "swarm"
+                          ? "Swarm explorer"
+                          : `Co-agent (${thread.coagent.creationMode})`
+                      }
+                      className={
+                        thread.coagent.kind === "swarm"
+                          ? "inline-flex shrink-0 items-center text-info/80"
+                          : "inline-flex shrink-0 items-center text-red-500/80"
+                      }
                     />
                   }
                 >
                   <BotIcon className="size-3.5" />
                 </TooltipTrigger>
-                <TooltipPopup side="top">Co-agent · {thread.coagent.creationMode}</TooltipPopup>
+                <TooltipPopup side="top">
+                  {thread.coagent.kind === "swarm"
+                    ? "Swarm explorer · read-only"
+                    : `Co-agent · ${thread.coagent.creationMode}`}
+                </TooltipPopup>
               </Tooltip>
             ) : null}
             {title}
@@ -1488,14 +1500,26 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: {
                   <TooltipTrigger
                     render={
                       <span
-                        aria-label={`Co-agent (${thread.coagent.creationMode})`}
-                        className="inline-flex shrink-0 items-center text-red-500/80"
+                        aria-label={
+                          thread.coagent.kind === "swarm"
+                            ? "Swarm explorer"
+                            : `Co-agent (${thread.coagent.creationMode})`
+                        }
+                        className={
+                          thread.coagent.kind === "swarm"
+                            ? "inline-flex shrink-0 items-center text-info/80"
+                            : "inline-flex shrink-0 items-center text-red-500/80"
+                        }
                       />
                     }
                   >
                     <BotIcon className="size-3.5" />
                   </TooltipTrigger>
-                  <TooltipPopup side="top">Co-agent · {thread.coagent.creationMode}</TooltipPopup>
+                  <TooltipPopup side="top">
+                    {thread.coagent.kind === "swarm"
+                      ? "Swarm explorer · read-only"
+                      : `Co-agent · ${thread.coagent.creationMode}`}
+                  </TooltipPopup>
                 </Tooltip>
               ) : null}
               {title}

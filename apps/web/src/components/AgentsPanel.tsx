@@ -17,6 +17,7 @@ import type {
   AgentPanelWorkflowGroup,
   RuntimeSubagent,
 } from "@t3tools/client-runtime/state/subagentRuntime";
+import type { SwarmAgentView, SwarmBatchView } from "@t3tools/client-runtime/state/swarmRuntime";
 import {
   formatSubagentModelLabel,
   formatSubagentTokenCount,
@@ -520,23 +521,94 @@ function WorkflowSection({
   );
 }
 
+const EMPTY_SWARM_BATCHES: ReadonlyArray<SwarmBatchView> = [];
+
+const SWARM_STATUS_VISUALS: Record<SwarmAgentView["status"], { dotClass: string; label: string }> =
+  {
+    preparing: { dotClass: "bg-info", label: "Preparing" },
+    running: { dotClass: "bg-info", label: "Working" },
+    idle: { dotClass: "bg-muted-foreground/50", label: "Idle" },
+    delivered: { dotClass: "bg-success", label: "Delivered" },
+    crashed: { dotClass: "bg-destructive", label: "Crashed" },
+    blocked: { dotClass: "bg-warning", label: "Blocked" },
+    released: { dotClass: "bg-muted-foreground/40", label: "Released" },
+  };
+
+function SwarmAgentRow({ agent }: { agent: SwarmAgentView }) {
+  const visuals = SWARM_STATUS_VISUALS[agent.status];
+  return (
+    <div className="grid min-h-10 grid-cols-[0.375rem_minmax(0,1fr)_auto] items-center gap-x-2 rounded-md px-1.5 py-1">
+      <span className={cn("size-1.5 shrink-0 rounded-full", visuals.dotClass)} aria-hidden />
+      <span className="min-w-0">
+        <span className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate text-sm font-medium">{agent.name}</span>
+          <span className="shrink-0 rounded-sm border border-border/60 px-1 font-mono text-[.6rem] text-muted-foreground">
+            swarm
+          </span>
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {agent.taskTitle ?? agent.lastError ?? visuals.label}
+        </span>
+      </span>
+      <span className="min-w-14 text-right font-mono text-[.65rem] text-muted-foreground/80">
+        {agent.deliveryStatus ? `result: ${agent.deliveryStatus}` : visuals.label}
+      </span>
+    </div>
+  );
+}
+
+function SwarmBatchSection({ batch }: { batch: SwarmBatchView }) {
+  const delivered = batch.agents.filter((agent) => agent.deliveryStatus !== null).length;
+  const active = batch.agents.filter(
+    (agent) => agent.status === "running" || agent.status === "preparing",
+  ).length;
+  return (
+    <section className="rounded-lg border border-border/50 bg-card/30 p-1.5">
+      <div className="flex items-center gap-2 px-1.5 pt-0.5">
+        <span className="rounded-sm border border-border/60 px-1 font-mono text-[.6rem] text-muted-foreground">
+          swarm
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          {batch.instruction || "Swarm batch"}
+        </span>
+        <span className="shrink-0 font-mono text-[.65rem] text-muted-foreground/80">
+          {active} active · {delivered}/{batch.taskCount} delivered
+        </span>
+      </div>
+      {batch.pendingDeliveries > 0 ? (
+        <p className="px-1.5 pt-1 text-[.65rem] text-info-foreground">
+          {batch.pendingDeliveries} result{batch.pendingDeliveries === 1 ? "" : "s"} pending
+          collection
+        </p>
+      ) : null}
+      <div className="mt-1">
+        {batch.agents.map((agent) => (
+          <SwarmAgentRow key={agent.id} agent={agent} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function AgentsPanel({
   model,
+  swarmBatches = EMPTY_SWARM_BATCHES,
   environmentId = null,
   threadId = null,
 }: {
   model: AgentPanelModel;
+  swarmBatches?: ReadonlyArray<SwarmBatchView>;
   environmentId?: EnvironmentId | null;
   threadId?: ThreadId | null;
 }) {
-  if (!model.hasAgents) {
+  if (!model.hasAgents && swarmBatches.length === 0) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
         <Bot aria-hidden className="size-6 text-muted-foreground/60" />
         <p className="text-sm font-medium">No agents yet</p>
         <p className="max-w-56 text-xs text-muted-foreground">
-          When this thread spawns subagents or runs a workflow, they show up here with live status,
-          activity, and token usage.
+          When this thread spawns subagents, launches a swarm, or runs a workflow, they show up here
+          with live status, activity, and token usage.
         </p>
       </div>
     );
@@ -546,6 +618,16 @@ export function AgentsPanel({
     <div className="flex h-full min-h-0 flex-col">
       <ScrollArea className="min-h-0 flex-1">
         <div className="flex flex-col gap-2 p-2">
+          {swarmBatches.length > 0 ? (
+            <div className="space-y-2">
+              <div className="px-1.5 pt-1 text-[.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+                Swarm explorers
+              </div>
+              {swarmBatches.map((batch) => (
+                <SwarmBatchSection key={batch.id} batch={batch} />
+              ))}
+            </div>
+          ) : null}
           {model.workflows.map((group) => (
             <WorkflowSection
               key={group.workflow.id}

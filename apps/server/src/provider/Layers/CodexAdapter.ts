@@ -52,6 +52,7 @@ import {
   EREBUS_THREADS_DYNAMIC_TOOL,
   isErebusThreadsToolCall,
 } from "../../coagents/coagentTools.ts";
+import { EREBUS_SWARM_DYNAMIC_TOOL, isErebusSwarmToolCall } from "../../swarm/swarmTools.ts";
 import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
 import {
   EREBUS_RESEARCH_DYNAMIC_TOOL,
@@ -1838,10 +1839,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ? {
                 dynamicTools: [
                   ...(researchToolController ? [EREBUS_RESEARCH_DYNAMIC_TOOL] : []),
-                  ...(coagentToolController ? [EREBUS_THREADS_DYNAMIC_TOOL] : []),
+                  ...(coagentToolController
+                    ? [EREBUS_THREADS_DYNAMIC_TOOL, EREBUS_SWARM_DYNAMIC_TOOL]
+                    : []),
                 ],
                 handleDynamicTool: (params) =>
-                  isErebusThreadsToolCall(params) && coagentToolController
+                  coagentToolController &&
+                  (isErebusThreadsToolCall(params) || isErebusSwarmToolCall(params))
                     ? coagentToolController.handle(
                         {
                           projectId,

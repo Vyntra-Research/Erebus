@@ -739,8 +739,30 @@ export const CoagentDefaultsSettings = Schema.Struct({
    */
   inheritFromParent: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   modelSelection: Schema.optionalKey(ModelSelection),
+  maxCoagents: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(1),
+    Schema.isLessThanOrEqualTo(50),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(4))),
 });
 export type CoagentDefaultsSettings = typeof CoagentDefaultsSettings.Type;
+
+export const SwarmDefaultsSettings = Schema.Struct({
+  /**
+   * When true, swarm explorers inherit the caller's model selection. When
+   * false, `modelSelection` supplies their default.
+   */
+  inheritFromParent: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  modelSelection: Schema.optionalKey(ModelSelection),
+  defaultBatchSize: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(1),
+    Schema.isLessThanOrEqualTo(50),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(10))),
+  maxBatchSize: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(1),
+    Schema.isLessThanOrEqualTo(50),
+  ).pipe(Schema.withDecodingDefault(Effect.succeed(20))),
+});
+export type SwarmDefaultsSettings = typeof SwarmDefaultsSettings.Type;
 
 export const ServerSettings = Schema.Struct({
   // Legacy token-by-token assistant output. Deliberately a fresh key (was
@@ -766,6 +788,7 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_AGENT_PERSONA_PRESET)),
   ),
   coagentDefaults: CoagentDefaultsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  swarmDefaults: SwarmDefaultsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   researchSupervision: ResearchSupervisionSettings,
   pentestModules: PentestModulesSettings,
   backgroundActivity: BackgroundActivitySettings,
@@ -998,6 +1021,21 @@ export const ServerSettingsPatch = Schema.Struct({
     Schema.Struct({
       inheritFromParent: Schema.optionalKey(Schema.Boolean),
       modelSelection: Schema.optionalKey(ModelSelection),
+      maxCoagents: Schema.optionalKey(
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(50)),
+      ),
+    }),
+  ),
+  swarmDefaults: Schema.optionalKey(
+    Schema.Struct({
+      inheritFromParent: Schema.optionalKey(Schema.Boolean),
+      modelSelection: Schema.optionalKey(ModelSelection),
+      defaultBatchSize: Schema.optionalKey(
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(50)),
+      ),
+      maxBatchSize: Schema.optionalKey(
+        Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(50)),
+      ),
     }),
   ),
   researchSupervision: Schema.optionalKey(

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.0-beta.50 - 2026-12-06
+
+### Added
+
+- **Swarm explorers**: launch a read-only batch (10 by default) with one shared instruction and individual tasks. The server assigns tasks atomically, turns idle explorers onto queued work, sends a compact delivery signal, and keeps full results behind `swarm.collect` so the coordinator context stays bounded.
+- Swarm lifecycle controls for status, collection, releasing one explorer or every idle explorer, interrupting, resuming after a crash, requeueing a task, adding tasks or explorers, and revising the shared instruction as a steer.
+- Separate swarm model, reasoning options, default batch size, and maximum batch size settings.
+- Swarm batches and explorers appear in the chat timeline and the **Agents** right-panel tab, distinct from native subagents and co-agent threads.
+
+### Changed
+
+- The maximum number of direct co-agents per parent is now configurable in **Settings > Research** instead of being fixed at four.
+
 ## 2.0.0-beta.49 - 2026-12-06
 
 ### Fixed

@@ -614,6 +614,12 @@ function runtimeModeToThreadConfig(input: RuntimeMode): {
         sandbox: "danger-full-access",
         approvalsReviewer: "user",
       };
+    case "read-only":
+      return {
+        approvalPolicy: "never",
+        sandbox: "read-only",
+        approvalsReviewer: "user",
+      };
   }
 }
 
@@ -681,6 +687,10 @@ function runtimeModeToTurnSandboxPolicy(
     default:
       return {
         type: "dangerFullAccess",
+      };
+    case "read-only":
+      return {
+        type: "readOnly",
       };
   }
 }

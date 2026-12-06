@@ -41,6 +41,17 @@ describe("buildOpenCodePermissionRules", () => {
       { permission: "*", pattern: "*", action: "allow" },
     ]);
   });
+
+  it("keeps swarm read-only while allowing reads, search, and fetches", () => {
+    NodeAssert.equal(actionFor("read-only", "read"), "allow");
+    NodeAssert.equal(actionFor("read-only", "glob"), "allow");
+    NodeAssert.equal(actionFor("read-only", "grep"), "allow");
+    NodeAssert.equal(actionFor("read-only", "webfetch"), "allow");
+    NodeAssert.equal(actionFor("read-only", "websearch"), "allow");
+    NodeAssert.equal(actionFor("read-only", "bash"), "deny");
+    NodeAssert.equal(actionFor("read-only", "edit"), "deny");
+    NodeAssert.equal(actionFor("read-only", "write"), "deny");
+  });
 });
 
 describe("fullAccessQuestionAnswers", () => {

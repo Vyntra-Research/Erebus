@@ -150,6 +150,7 @@ export function applyServerSettingsPatch(
     backgroundActivity,
     modelInputLimits,
     coagentDefaults,
+    swarmDefaults,
     ...patchForMerge
   } = patch;
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
@@ -212,10 +213,27 @@ export function applyServerSettingsPatch(
           coagentDefaults: {
             inheritFromParent:
               coagentDefaults.inheritFromParent ?? current.coagentDefaults.inheritFromParent,
+            maxCoagents: coagentDefaults.maxCoagents ?? current.coagentDefaults.maxCoagents,
             ...(coagentDefaults.modelSelection !== undefined
               ? { modelSelection: coagentDefaults.modelSelection }
               : current.coagentDefaults.modelSelection !== undefined
                 ? { modelSelection: current.coagentDefaults.modelSelection }
+                : {}),
+          },
+        }
+      : {}),
+    ...(swarmDefaults !== undefined
+      ? {
+          swarmDefaults: {
+            inheritFromParent:
+              swarmDefaults.inheritFromParent ?? current.swarmDefaults.inheritFromParent,
+            defaultBatchSize:
+              swarmDefaults.defaultBatchSize ?? current.swarmDefaults.defaultBatchSize,
+            maxBatchSize: swarmDefaults.maxBatchSize ?? current.swarmDefaults.maxBatchSize,
+            ...(swarmDefaults.modelSelection !== undefined
+              ? { modelSelection: swarmDefaults.modelSelection }
+              : current.swarmDefaults.modelSelection !== undefined
+                ? { modelSelection: current.swarmDefaults.modelSelection }
                 : {}),
           },
         }

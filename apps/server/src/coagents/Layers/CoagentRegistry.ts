@@ -21,6 +21,7 @@ const make = Effect.gen(function* () {
         project_id,
         assignment,
         creation_mode,
+        kind,
         status,
         error,
         created_at,
@@ -31,6 +32,7 @@ const make = Effect.gen(function* () {
         ${row.projectId},
         ${row.assignment},
         ${row.creationMode},
+        ${row.kind ?? "coagent"},
         ${row.status},
         ${row.error},
         ${row.createdAt},
@@ -41,6 +43,7 @@ const make = Effect.gen(function* () {
         project_id = excluded.project_id,
         assignment = excluded.assignment,
         creation_mode = excluded.creation_mode,
+        kind = excluded.kind,
         status = excluded.status,
         error = excluded.error,
         updated_at = excluded.updated_at
@@ -60,6 +63,7 @@ const make = Effect.gen(function* () {
         project_id,
         assignment,
         creation_mode,
+        kind,
         status,
         error,
         created_at,
@@ -71,6 +75,7 @@ const make = Effect.gen(function* () {
         ${link.projectId},
         ${link.assignment},
         ${link.creationMode},
+        ${link.kind ?? "coagent"},
         ${link.status},
         ${link.error},
         ${link.createdAt},
@@ -79,6 +84,7 @@ const make = Effect.gen(function* () {
         SELECT COUNT(*)
         FROM coagent_threads
         WHERE parent_thread_id = ${link.parentThreadId}
+          AND kind = 'coagent'
           AND status NOT IN ('failed', 'released')
       ) < ${maxActiveChildren}
       ON CONFLICT (child_thread_id) DO NOTHING
@@ -96,6 +102,7 @@ const make = Effect.gen(function* () {
         project_id AS "projectId",
         assignment,
         creation_mode AS "creationMode",
+        kind,
         status,
         error,
         created_at AS "createdAt",
@@ -107,21 +114,26 @@ const make = Effect.gen(function* () {
   });
 
   const listByParentRows = SqlSchema.findAll({
-    Request: ThreadId,
+    Request: Schema.Struct({
+      parentThreadId: ThreadId,
+      kind: Schema.optionalKey(Schema.Literals(["coagent", "swarm"])),
+    }),
     Result: CoagentThreadLink,
-    execute: (parentThreadId) => sql`
+    execute: ({ parentThreadId, kind }) => sql`
       SELECT
         child_thread_id AS "childThreadId",
         parent_thread_id AS "parentThreadId",
         project_id AS "projectId",
         assignment,
         creation_mode AS "creationMode",
+        kind,
         status,
         error,
         created_at AS "createdAt",
         updated_at AS "updatedAt"
       FROM coagent_threads
       WHERE parent_thread_id = ${parentThreadId}
+        AND (${kind ?? null} IS NULL OR kind = ${kind ?? null})
       ORDER BY created_at ASC, child_thread_id ASC
     `,
   });
@@ -228,8 +240,8 @@ const make = Effect.gen(function* () {
       getByChildRow(childThreadId).pipe(
         Effect.mapError(toPersistenceSqlError("CoagentRegistry.getByChild")),
       ),
-    listByParent: (parentThreadId) =>
-      listByParentRows(parentThreadId).pipe(
+    listByParent: (parentThreadId, kind) =>
+      listByParentRows({ parentThreadId, ...(kind === undefined ? {} : { kind }) }).pipe(
         Effect.mapError(toPersistenceSqlError("CoagentRegistry.listByParent")),
       ),
     listDeletedPendingHistoryCleanup: () =>

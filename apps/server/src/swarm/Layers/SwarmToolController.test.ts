@@ -1,0 +1,282 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, it } from "@effect/vitest";
+import {
+  CommandId,
+  IsoDateTime,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import * as ServerConfig from "../../config.ts";
+import { OrchestrationEngineService } from "../../orchestration/Services/OrchestrationEngine.ts";
+import { ProjectionSnapshotQuery } from "../../orchestration/Services/ProjectionSnapshotQuery.ts";
+import { OrchestrationLayerLive } from "../../orchestration/runtimeLayer.ts";
+import { SqlitePersistenceMemory } from "../../persistence/Layers/Sqlite.ts";
+import { RepositoryIdentityResolver } from "../../project/RepositoryIdentityResolver.ts";
+import { ServerSettingsService } from "../../serverSettings.ts";
+import { CoagentRegistryLive } from "../../coagents/Layers/CoagentRegistry.ts";
+import { CoagentToolControllerLive } from "../../coagents/Layers/CoagentToolController.ts";
+import { CoagentToolController } from "../../coagents/Services/CoagentToolController.ts";
+import { SwarmToolController } from "../Services/SwarmToolController.ts";
+import { SwarmToolControllerLive } from "./SwarmToolController.ts";
+
+const persistence = SqlitePersistenceMemory.pipe(Layer.provideMerge(NodeServices.layer));
+const dependencies = Layer.mergeAll(
+  CoagentRegistryLive,
+  OrchestrationLayerLive,
+  ServerSettingsService.layerTest(),
+).pipe(
+  Layer.provideMerge(persistence),
+  Layer.provideMerge(
+    Layer.succeed(
+      RepositoryIdentityResolver,
+      RepositoryIdentityResolver.of({ resolve: () => Effect.succeed(null) }),
+    ),
+  ),
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), { prefix: "erebus-swarm-controller-test-" }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+  ),
+);
+const controllers = CoagentToolControllerLive.pipe(Layer.provideMerge(SwarmToolControllerLive));
+const layer = it.layer(controllers.pipe(Layer.provideMerge(dependencies)));
+
+const now = IsoDateTime.make("2026-12-06T12:00:00.000Z");
+const modelSelection = {
+  instanceId: ProviderInstanceId.make("codex"),
+  model: "gpt-5.6-sol",
+  options: [{ id: "reasoningEffort", value: "high" }],
+} as const;
+const decodeUnknownJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+
+const parseResponse = (value: { readonly contentItems: ReadonlyArray<unknown> }) => {
+  const first = value.contentItems[0] as { readonly text: string };
+  return decodeUnknownJson(first.text) as Record<string, unknown>;
+};
+
+const call = (
+  controller: SwarmToolController["Service"],
+  context: {
+    readonly threadId: ThreadId;
+    readonly projectId: ProjectId | null;
+    readonly cwd: string;
+  },
+  tool: string,
+  args: unknown,
+) =>
+  controller.handle(context, {
+    namespace: "swarm",
+    tool,
+    arguments: args,
+    callId: `call-${tool}`,
+    threadId: context.threadId,
+    turnId: "test-turn",
+  });
+
+const awaitThread = (threadId: ThreadId) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionSnapshotQuery;
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const thread = Option.getOrUndefined(yield* projections.getThreadDetailById(threadId));
+      if (thread) return thread;
+      yield* Effect.yieldNow;
+    }
+    return yield* Effect.die(`Thread projection did not appear: ${threadId}`);
+  });
+
+const awaitMessage = (threadId: ThreadId, pattern: RegExp) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionSnapshotQuery;
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const thread = Option.getOrUndefined(yield* projections.getThreadDetailById(threadId));
+      const message = thread?.messages.find((entry) => pattern.test(entry.text));
+      if (message) return message;
+      yield* Effect.yieldNow;
+    }
+    return yield* Effect.die(`Matching message did not appear on thread: ${threadId}`);
+  });
+
+const awaitActivity = (threadId: ThreadId, kind: string) =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionSnapshotQuery;
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const thread = Option.getOrUndefined(yield* projections.getThreadDetailById(threadId));
+      const activity = thread?.activities.find((entry) => entry.kind === kind);
+      if (activity) return activity;
+      yield* Effect.yieldNow;
+    }
+    return yield* Effect.die(`Activity ${kind} did not appear on thread: ${threadId}`);
+  });
+
+const seedParent = (suffix: string) =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make(`swarm-project-${suffix}`);
+    const parentThreadId = ThreadId.make(`swarm-parent-${suffix}`);
+    const engine = yield* OrchestrationEngineService;
+    yield* engine.dispatch({
+      type: "project.create",
+      commandId: CommandId.make(`create-swarm-project-${suffix}`),
+      projectId,
+      title: "Swarm project",
+      workspaceRoot: `C:\\workspace\\swarm-${suffix}`,
+      defaultModelSelection: modelSelection,
+      createdAt: now,
+    });
+    yield* engine.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create-swarm-parent-${suffix}`),
+      threadId: parentThreadId,
+      projectId,
+      title: "Swarm parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: "main",
+      worktreePath: `C:\\workspace\\swarm-${suffix}`,
+      createdAt: now,
+    });
+    yield* awaitThread(parentThreadId);
+    return {
+      projectId,
+      parentThreadId,
+      threadId: parentThreadId,
+      cwd: `C:\\workspace\\swarm-${suffix}`,
+    } as const;
+  });
+
+layer("SwarmToolController", (it) => {
+  it.effect("launches read-only explorers, assigns tasks atomically, and collects deliveries", () =>
+    Effect.gen(function* () {
+      const context = yield* seedParent("lifecycle");
+      const controller = yield* SwarmToolController;
+
+      const started = yield* call(controller, context, "start", {
+        instruction: "Map the assigned read-only surface and return exact evidence.",
+        tasks: [
+          { title: "Task A", description: "Inspect surface A without mutating anything." },
+          { title: "Task B", description: "Inspect surface B without mutating anything." },
+          { title: "Task C", description: "Inspect surface C without mutating anything." },
+        ],
+        size: 2,
+      });
+      assert.isTrue(started.success);
+      const startedPayload = parseResponse(started);
+      const batch = startedPayload.batch as {
+        readonly batchId: string;
+        readonly agents: ReadonlyArray<{ readonly agentId: string; readonly taskTitle: string }>;
+      };
+      assert.strictEqual(batch.agents.length, 2);
+      assert.deepEqual(batch.agents.map((agent) => agent.taskTitle).sort(), ["Task A", "Task B"]);
+
+      for (const agent of batch.agents) {
+        const child = yield* awaitThread(ThreadId.make(agent.agentId));
+        assert.strictEqual(child.runtimeMode, "read-only");
+        assert.match(child.title, /^Swarm · /);
+      }
+
+      const firstAgent = batch.agents[0]!;
+      const coagentController = yield* CoagentToolController;
+      assert(coagentController);
+      const delivered = yield* coagentController.handle(
+        {
+          projectId: context.projectId,
+          threadId: ThreadId.make(firstAgent.agentId),
+          cwd: context.cwd,
+        },
+        {
+          namespace: "swarm",
+          tool: "deliver",
+          arguments: {
+            status: "completed",
+            summary: "Found one bounded observation with exact evidence.",
+            evidence: "GET /example returned 200.",
+          },
+          callId: "call-deliver-through-control",
+          threadId: ThreadId.make(firstAgent.agentId),
+          turnId: "test-turn",
+        },
+      );
+      assert.isTrue(delivered.success);
+      assert.strictEqual(parseResponse(delivered).status, "delivered");
+      assert.isString(parseResponse(delivered).nextTask);
+
+      yield* awaitActivity(context.parentThreadId, "swarm.batch.started");
+      yield* awaitActivity(context.parentThreadId, "swarm.agent.delivered");
+      yield* awaitMessage(context.parentThreadId, /<erebus_swarm_signal /);
+
+      const collected = yield* call(controller, context, "collect", {
+        batchId: batch.batchId,
+      });
+      assert.isTrue(collected.success);
+      const results = parseResponse(collected).results as ReadonlyArray<{
+        readonly status: string;
+        readonly summary: string;
+        readonly taskTitle: string;
+      }>;
+      assert.strictEqual(results.length, 1);
+      assert.strictEqual(results[0]?.status, "completed");
+      assert.strictEqual(results[0]?.taskTitle, firstAgent.taskTitle);
+
+      const secondCollect = yield* call(controller, context, "collect", {
+        batchId: batch.batchId,
+      });
+      assert.deepEqual(parseResponse(secondCollect).results, []);
+
+      const secondAgent = batch.agents[1]!;
+      const interrupted = yield* call(controller, context, "interrupt", {
+        agentId: secondAgent.agentId,
+      });
+      assert.isTrue(interrupted.success);
+      const released = yield* call(controller, context, "release", {
+        agentId: secondAgent.agentId,
+      });
+      assert.isTrue(released.success);
+    }),
+  );
+
+  it.effect("requires confirmation before releasing an uncollected delivery", () =>
+    Effect.gen(function* () {
+      const context = yield* seedParent("release-confirmation");
+      const controller = yield* SwarmToolController;
+      const started = yield* call(controller, context, "start", {
+        instruction: "Return one read-only result.",
+        tasks: [{ title: "Only task", description: "Inspect one surface." }],
+        size: 1,
+      });
+      assert.isTrue(started.success);
+      const batchId = String(
+        (parseResponse(started).batch as { readonly batchId: string }).batchId,
+      );
+      const agentId = String(
+        (
+          parseResponse(started).batch as {
+            readonly agents: ReadonlyArray<{ readonly agentId: string }>;
+          }
+        ).agents[0]!.agentId,
+      );
+
+      const delivered = yield* call(
+        controller,
+        { projectId: context.projectId, threadId: ThreadId.make(agentId), cwd: context.cwd },
+        "deliver",
+        { status: "completed", summary: "Bounded result." },
+      );
+      assert.isTrue(delivered.success);
+
+      const unconfirmed = yield* call(controller, context, "release", { agentId });
+      assert.isFalse(unconfirmed.success);
+      assert.strictEqual(parseResponse(unconfirmed).status, "confirmationRequired");
+
+      const collected = yield* call(controller, context, "collect", { batchId });
+      assert.isTrue(collected.success);
+      const released = yield* call(controller, context, "release", { agentId });
+      assert.isTrue(released.success);
+    }),
+  );
+});

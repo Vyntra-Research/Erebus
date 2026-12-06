@@ -377,6 +377,25 @@ export function buildOpenCodePermissionRules(runtimeMode: RuntimeMode): Permissi
     return [{ permission: "*", pattern: "*", action: "allow" }];
   }
 
+  if (runtimeMode === "read-only") {
+    return [
+      { permission: "*", pattern: "*", action: "deny" },
+      { permission: "read", pattern: "*", action: "allow" },
+      { permission: "glob", pattern: "*", action: "allow" },
+      { permission: "grep", pattern: "*", action: "allow" },
+      { permission: "list", pattern: "*", action: "allow" },
+      { permission: "webfetch", pattern: "*", action: "allow" },
+      { permission: "websearch", pattern: "*", action: "allow" },
+      { permission: "codesearch", pattern: "*", action: "allow" },
+      { permission: "question", pattern: "*", action: "allow" },
+      { permission: "bash", pattern: "*", action: "deny" },
+      { permission: "edit", pattern: "*", action: "deny" },
+      { permission: "write", pattern: "*", action: "deny" },
+      { permission: "patch", pattern: "*", action: "deny" },
+      { permission: "external_directory", pattern: "*", action: "deny" },
+    ];
+  }
+
   // "Auto-accept edits" is documented as "auto-approve edits, ask before other
   // actions", so prompting for every edit ignores the mode the user picked.
   // "auto" is left asking on purpose: the docs say providers without an AI

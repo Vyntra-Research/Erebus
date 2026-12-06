@@ -122,6 +122,7 @@ export const RuntimeMode = Schema.Literals([
   "auto-accept-edits",
   "auto",
   "full-access",
+  "read-only",
 ]);
 export type RuntimeMode = typeof RuntimeMode.Type;
 export const DEFAULT_RUNTIME_MODE: RuntimeMode = "full-access";
@@ -406,6 +407,7 @@ export const OrchestrationCoagentShell = Schema.Struct({
   parentThreadId: ThreadId,
   creationMode: Schema.Literals(["blank", "fork"]),
   status: Schema.Literals(["preparing", "ready", "failed", "released"]),
+  kind: Schema.optionalKey(Schema.Literals(["coagent", "swarm"])),
 });
 export type OrchestrationCoagentShell = typeof OrchestrationCoagentShell.Type;
 

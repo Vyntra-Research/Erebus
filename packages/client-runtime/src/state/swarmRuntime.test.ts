@@ -1,0 +1,82 @@
+import { EventId, type OrchestrationThreadActivity } from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { foldSwarmActivities } from "./swarmRuntime.ts";
+
+const activity = (
+  kind: string,
+  payload: unknown,
+  createdAt = "2026-12-06T12:00:00.000Z",
+): OrchestrationThreadActivity => ({
+  id: EventId.make(`event-${kind}-${createdAt}`),
+  tone: "info",
+  kind,
+  summary: kind,
+  payload,
+  turnId: null,
+  createdAt,
+});
+
+describe("foldSwarmActivities", () => {
+  it("builds a batch and updates an explorer after a delivery signal", () => {
+    const batches = foldSwarmActivities([
+      activity("swarm.batch.started", {
+        batchId: "batch-1",
+        instruction: "Map the surface",
+        status: "active",
+        createdAt: "2026-12-06T12:00:00.000Z",
+        updatedAt: "2026-12-06T12:00:00.000Z",
+        tasks: 2,
+        pendingTasks: 0,
+        pendingDeliveries: 0,
+        agents: [
+          {
+            agentId: "agent-1",
+            name: "Aster-01",
+            status: "running",
+            taskId: "task-1",
+            taskTitle: "Task A",
+            taskStatus: "assigned",
+            deliveryStatus: null,
+            collected: false,
+            lastError: null,
+          },
+          {
+            agentId: "agent-2",
+            name: "Boreal-02",
+            status: "running",
+            taskId: "task-2",
+            taskTitle: "Task B",
+            taskStatus: "assigned",
+            deliveryStatus: null,
+            collected: false,
+            lastError: null,
+          },
+        ],
+      }),
+      activity(
+        "swarm.agent.delivered",
+        {
+          batchId: "batch-1",
+          agentId: "agent-1",
+          taskId: "task-1",
+          taskTitle: "Task A",
+          status: "completed",
+        },
+        "2026-12-06T12:01:00.000Z",
+      ),
+    ]);
+
+    expect(batches).toHaveLength(1);
+    expect(batches[0]?.pendingDeliveries).toBe(1);
+    expect(batches[0]?.agents.find((agent) => agent.id === "agent-1")).toMatchObject({
+      status: "delivered",
+      deliveryStatus: "completed",
+      taskTitle: "Task A",
+    });
+    expect(batches[0]?.agents.find((agent) => agent.id === "agent-2")).toMatchObject({
+      status: "running",
+      deliveryStatus: null,
+    });
+  });
+});

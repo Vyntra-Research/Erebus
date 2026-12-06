@@ -11,8 +11,11 @@ listed, do not call both transports for one operation. The t3-code MCP server
 contains the collaborative browser and web evidence tools.
 
 The current erebus-research tools are calculate_cvss, get_status,
-submit_finding, revise_finding, and threads_* for task coordination.
-get_status accepts {} or {findingId}; calculate_cvss requires {vector}.
+submit_finding, revise_finding, threads_* for task coordination, and swarm_*
+for read-only explorer swarms. The fallback names map to their dotted native
+tools (for example swarm_start is swarm.start and swarm_deliver is
+swarm.deliver). get_status accepts {} or {findingId}; calculate_cvss requires
+{vector}.
 submit_finding and revise_finding require exactly findingId, revision,
 supersedesEvaluationId, title, target, findingPath, and pocPath. For revision 1,
 use submit_finding with supersedesEvaluationId=null. Artifact paths are

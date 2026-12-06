@@ -143,6 +143,10 @@
       "types": "./src/state/subagentRuntime.ts",
       "default": "./src/state/subagentRuntime.ts"
     },
+    "./state/swarmRuntime": {
+      "types": "./src/state/swarmRuntime.ts",
+      "default": "./src/state/swarmRuntime.ts"
+    },
     "./state/thread-sort": {
       "types": "./src/state/threadSort.ts",
       "default": "./src/state/threadSort.ts"

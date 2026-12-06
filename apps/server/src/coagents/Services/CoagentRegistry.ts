@@ -1,6 +1,6 @@
 import { IsoDateTime, ProjectId, ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -12,6 +12,7 @@ export const CoagentThreadLink = Schema.Struct({
   projectId: Schema.NullOr(ProjectId),
   assignment: Schema.String,
   creationMode: Schema.Literals(["blank", "fork"]),
+  kind: Schema.optionalKey(Schema.Literals(["coagent", "swarm"])),
   status: Schema.Literals(["preparing", "ready", "failed", "released"]),
   error: Schema.NullOr(Schema.String),
   createdAt: IsoDateTime,
@@ -30,6 +31,7 @@ export interface CoagentRegistryShape {
   ) => Effect.Effect<Option.Option<CoagentThreadLink>, ProjectionRepositoryError>;
   readonly listByParent: (
     parentThreadId: ThreadId,
+    kind?: "coagent" | "swarm",
   ) => Effect.Effect<ReadonlyArray<CoagentThreadLink>, ProjectionRepositoryError>;
   readonly listDeletedPendingHistoryCleanup: () => Effect.Effect<
     ReadonlyArray<ThreadId>,

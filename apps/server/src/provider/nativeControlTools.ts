@@ -4,8 +4,9 @@ import type * as CodexSchema from "effect-codex-app-server/schema";
 
 import { EREBUS_THREADS_DYNAMIC_TOOL } from "../coagents/coagentTools.ts";
 import { EREBUS_RESEARCH_DYNAMIC_TOOL } from "../research/researchTools.ts";
+import { EREBUS_SWARM_DYNAMIC_TOOL } from "../swarm/swarmTools.ts";
 
-export const EREBUS_NATIVE_CONTROL_VERSION = 5;
+export const EREBUS_NATIVE_CONTROL_VERSION = 6;
 const encodeTools = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export function fingerprintNativeControlTools(
@@ -17,6 +18,7 @@ export function fingerprintNativeControlTools(
 export const EREBUS_NATIVE_CONTROL_FINGERPRINT = fingerprintNativeControlTools([
   EREBUS_RESEARCH_DYNAMIC_TOOL,
   EREBUS_THREADS_DYNAMIC_TOOL,
+  EREBUS_SWARM_DYNAMIC_TOOL,
 ]);
 
 // Codex freezes dynamic tool schemas in thread/start metadata. A release number

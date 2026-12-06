@@ -40,6 +40,8 @@ export function grokAcpSpawnArgs(runtimeMode?: RuntimeMode): ReadonlyArray<strin
       return ["--permission-mode", "auto", "agent", "stdio"];
     case "full-access":
       return ["agent", "--always-approve", "stdio"];
+    case "read-only":
+      return ["--permission-mode", "default", "agent", "stdio"];
     default:
       return ["agent", "stdio"];
   }

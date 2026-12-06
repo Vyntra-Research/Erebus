@@ -302,9 +302,16 @@ const runtimeModeConfig: Record<
     description: "Allow commands and edits without prompts.",
     icon: LockOpenIcon,
   },
+  "read-only": {
+    label: "Read-only",
+    description: "Read, search, and fetch without mutating files or processes.",
+    icon: LockIcon,
+  },
 };
 
-const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[];
+const runtimeModeOptions = (Object.keys(runtimeModeConfig) as RuntimeMode[]).filter(
+  (mode) => mode !== "read-only",
+);
 const COMPOSER_FLOATING_LAYER_SELECTOR = [
   '[data-composer-drawer-layer="true"]',
   '[data-slot="popover-popup"]',

@@ -99,6 +99,31 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/research",
   },
   {
+    id: "coagent-max",
+    title: "Maximum co-agents",
+    to: "/settings/research",
+  },
+  {
+    id: "swarm-inherit",
+    title: "Swarm explorer model inheritance",
+    to: "/settings/research",
+  },
+  {
+    id: "swarm-model",
+    title: "Swarm explorer default model",
+    to: "/settings/research",
+  },
+  {
+    id: "swarm-default-batch",
+    title: "Swarm default batch size",
+    to: "/settings/research",
+  },
+  {
+    id: "swarm-max-batch",
+    title: "Swarm maximum batch size",
+    to: "/settings/research",
+  },
+  {
     id: "color-scheme",
     title: "Color scheme",
     to: "/settings/appearance",

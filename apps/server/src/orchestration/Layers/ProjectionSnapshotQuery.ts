@@ -166,6 +166,7 @@ const CoagentShellRowSchema = Schema.Struct({
   childThreadId: ThreadId,
   parentThreadId: ThreadId,
   creationMode: Schema.Literals(["blank", "fork"]),
+  kind: Schema.Literals(["coagent", "swarm"]),
   status: Schema.Literals(["preparing", "ready", "failed", "released"]),
 });
 const ProjectionThreadSearchRequest = Schema.Struct({
@@ -644,6 +645,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         child_thread_id AS "childThreadId",
         parent_thread_id AS "parentThreadId",
         creation_mode AS "creationMode",
+        kind,
         status
       FROM coagent_threads
       WHERE status != 'released'
@@ -658,6 +660,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         child_thread_id AS "childThreadId",
         parent_thread_id AS "parentThreadId",
         creation_mode AS "creationMode",
+        kind,
         status
       FROM coagent_threads
     `,
@@ -671,6 +674,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         child_thread_id AS "childThreadId",
         parent_thread_id AS "parentThreadId",
         creation_mode AS "creationMode",
+        kind,
         status
       FROM coagent_threads
       WHERE child_thread_id = ${threadId}
@@ -686,6 +690,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
         child_thread_id AS "childThreadId",
         parent_thread_id AS "parentThreadId",
         creation_mode AS "creationMode",
+        kind,
         status
       FROM coagent_threads
       WHERE child_thread_id = ${threadId}
@@ -2874,6 +2879,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                   ? {
                       parentThreadId: coagentByThread.get(row.threadId)!.parentThreadId,
                       creationMode: coagentByThread.get(row.threadId)!.creationMode,
+                      kind: coagentByThread.get(row.threadId)!.kind,
                       status: coagentByThread.get(row.threadId)!.status,
                     }
                   : null,
@@ -3342,6 +3348,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                           ? {
                               parentThreadId: coagentByThread.get(row.threadId)!.parentThreadId,
                               creationMode: coagentByThread.get(row.threadId)!.creationMode,
+                              kind: coagentByThread.get(row.threadId)!.kind,
                               status: coagentByThread.get(row.threadId)!.status,
                             }
                           : null,
@@ -3905,6 +3912,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           ? {
               parentThreadId: coagentRow.value.parentThreadId,
               creationMode: coagentRow.value.creationMode,
+              kind: coagentRow.value.kind,
               status: coagentRow.value.status,
             }
           : null,
@@ -4358,6 +4366,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
           ? {
               parentThreadId: coagentRow.value.parentThreadId,
               creationMode: coagentRow.value.creationMode,
+              kind: coagentRow.value.kind,
               status: coagentRow.value.status,
             }
           : null,
@@ -4872,6 +4881,7 @@ const makeProjectionSnapshotQuery = Effect.gen(function* () {
                         : {
                             parentThreadId: coagent.parentThreadId,
                             creationMode: coagent.creationMode,
+                            kind: coagent.kind,
                             status: coagent.status,
                           },
                     latestTurnId: latestTurnByThread.get(row.threadId) ?? null,

@@ -57,7 +57,7 @@ export const EREBUS_THREADS_DYNAMIC_TOOL = {
       type: "function",
       name: "spawn",
       description:
-        "Create one direct co-agent task and start its bounded assignment. blank starts with only the assignment and coordination contract; fork also includes a bounded copy of recent completed parent context. The child inherits the parent's linked project when present, standalone state otherwise, plus workspace, interaction mode, and Erebus integrations. Its model and options use the configured co-agent default. Set `model` or `options` only when the user explicitly asked for a different model or reasoning effort. At most four direct co-agents may exist for one parent.",
+        "Create one direct co-agent task and start its bounded assignment. blank starts with only the assignment and coordination contract; fork also includes a bounded copy of recent completed parent context. The child inherits the parent's linked project when present, standalone state otherwise, plus workspace, interaction mode, and Erebus integrations. Its model and options use the configured co-agent default. Set `model` or `options` only when the user explicitly asked for a different model or reasoning effort. The configured maximum co-agents per parent is enforced by the server.",
       inputSchema: objectSchema(
         {
           mode: {
@@ -124,7 +124,7 @@ export const EREBUS_THREADS_DYNAMIC_TOOL = {
           threadIds: {
             type: "array",
             minItems: 1,
-            maxItems: 4,
+            maxItems: 50,
             uniqueItems: true,
             items: threadId,
           },

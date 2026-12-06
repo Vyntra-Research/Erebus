@@ -16,6 +16,7 @@ import { useMemo } from "react";
 import { usePrimarySettings, useUpdatePrimarySettings } from "~/hooks/useSettings";
 import { primaryServerProvidersAtom } from "~/state/server";
 
+import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
 import {
@@ -80,12 +81,15 @@ function defaultOptionSelections(
 export function ResearchSettings() {
   const research = usePrimarySettings((settings) => settings.researchSupervision);
   const coagentDefaults = usePrimarySettings((settings) => settings.coagentDefaults);
+  const swarmDefaults = usePrimarySettings((settings) => settings.swarmDefaults);
   const providers = useAtomValue(primaryServerProvidersAtom);
   const updateSettings = useUpdatePrimarySettings();
   const updateResearch = (patch: Partial<typeof research>) =>
     updateSettings({ researchSupervision: patch });
   const updateCoagents = (patch: Partial<typeof coagentDefaults>) =>
     updateSettings({ coagentDefaults: patch });
+  const updateSwarm = (patch: Partial<typeof swarmDefaults>) =>
+    updateSettings({ swarmDefaults: patch });
   const coagentModels = useMemo(() => {
     const models: CoagentModelOption[] = [];
     for (const provider of providers) {
@@ -169,6 +173,77 @@ export function ResearchSettings() {
     }
     const options = defaultOptionSelections(first.descriptors);
     updateCoagents({
+      inheritFromParent: false,
+      modelSelection: {
+        instanceId: first.instanceId,
+        model: first.model,
+        ...(options.length > 0 ? { options } : {}),
+      },
+    });
+  };
+
+  const swarmModels = useMemo(() => {
+    const models = [...coagentModels];
+    const selected = swarmDefaults.modelSelection;
+    if (
+      selected !== undefined &&
+      !models.some((model) => model.key === modelKey(selected.instanceId, selected.model))
+    ) {
+      models.push({
+        key: modelKey(selected.instanceId, selected.model),
+        instanceId: selected.instanceId,
+        model: selected.model,
+        label: selected.model,
+        providerLabel: selected.instanceId,
+        descriptors: [],
+      });
+    }
+    return models;
+  }, [coagentModels, swarmDefaults.modelSelection]);
+  const selectedSwarmKey =
+    swarmDefaults.modelSelection === undefined
+      ? ""
+      : modelKey(swarmDefaults.modelSelection.instanceId, swarmDefaults.modelSelection.model);
+  const selectedSwarmModel = swarmModels.find((model) => model.key === selectedSwarmKey);
+  const swarmOptionDescriptors = selectedSwarmModel?.descriptors ?? [];
+  const swarmSelection = swarmDefaults.modelSelection;
+  const setSwarmOption = (id: string, value: string | boolean) => {
+    if (!swarmSelection) return;
+    const options = [
+      ...(swarmSelection.options ?? []).filter((option) => option.id !== id),
+      { id, value },
+    ];
+    updateSwarm({ modelSelection: { ...swarmSelection, options } });
+  };
+  const setSwarmModel = (key: string) => {
+    const model = swarmModels.find((candidate) => candidate.key === key);
+    if (!model) return;
+    const options = defaultOptionSelections(model.descriptors);
+    updateSwarm({
+      inheritFromParent: false,
+      modelSelection: {
+        instanceId: model.instanceId,
+        model: model.model,
+        ...(options.length > 0 ? { options } : {}),
+      },
+    });
+  };
+  const setInheritSwarm = (checked: boolean) => {
+    if (checked) {
+      updateSwarm({ inheritFromParent: true });
+      return;
+    }
+    if (swarmSelection !== undefined) {
+      updateSwarm({ inheritFromParent: false });
+      return;
+    }
+    const first = swarmModels[0];
+    if (!first) {
+      updateSwarm({ inheritFromParent: false });
+      return;
+    }
+    const options = defaultOptionSelections(first.descriptors);
+    updateSwarm({
       inheritFromParent: false,
       modelSelection: {
         instanceId: first.instanceId,
@@ -342,6 +417,27 @@ export function ResearchSettings() {
       </SettingsSection>
       <SettingsSection title="Co-agents" icon={<UsersIcon className="size-4" />}>
         <SettingsRow
+          {...searchableSetting("coagent-max")}
+          description="Maximum direct co-agent tasks one parent may keep active. Swarm explorers use their own batch limit."
+          title="Maximum co-agents"
+          control={
+            <Input
+              aria-label="Maximum co-agents"
+              className="w-24"
+              min={1}
+              max={50}
+              type="number"
+              value={coagentDefaults.maxCoagents}
+              onChange={(event) => {
+                const next = Number(event.currentTarget.value);
+                if (Number.isInteger(next) && next >= 1 && next <= 50) {
+                  updateCoagents({ maxCoagents: next });
+                }
+              }}
+            />
+          }
+        />
+        <SettingsRow
           {...searchableSetting("coagent-inherit")}
           description="New co-agents use the caller's model and options. Turn this off to choose a separate default."
           title="Inherit from main agent"
@@ -448,6 +544,157 @@ export function ResearchSettings() {
             })}
           </>
         )}
+      </SettingsSection>
+      <SettingsSection title="Swarm explorers" icon={<UsersIcon className="size-4" />}>
+        <SettingsRow
+          {...searchableSetting("swarm-inherit")}
+          description="Swarm explorers are read-only. They use the caller's model and options by default; turn this off for a separate explorer model."
+          title="Inherit from main agent"
+          control={
+            <Switch
+              aria-label="Inherit swarm explorer model from main agent"
+              checked={swarmDefaults.inheritFromParent}
+              onCheckedChange={setInheritSwarm}
+            />
+          }
+        />
+        {swarmDefaults.inheritFromParent ? (
+          <p className="px-3 pb-3 text-xs text-muted-foreground">
+            Swarm explorers use the main agent&apos;s model, reasoning effort, service tier, and
+            Daybreak setting. They remain read-only regardless of the inherited model.
+          </p>
+        ) : (
+          <>
+            <SettingsRow
+              {...searchableSetting("swarm-model")}
+              description="Default model for swarm explorers. Options below come from the selected model's provider."
+              title="Default model"
+              control={
+                <Select
+                  value={selectedSwarmKey}
+                  onValueChange={(value) => value && setSwarmModel(value)}
+                >
+                  <SelectTrigger aria-label="Swarm default model" className="w-full sm:w-64">
+                    <SelectValue>{selectedSwarmModel?.label ?? "Choose a model"}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup align="end" alignItemWithTrigger={false}>
+                    {swarmModels.map((model) => (
+                      <SelectItem hideIndicator key={model.key} value={model.key}>
+                        <span className="flex min-w-0 flex-col">
+                          <span className="truncate">{model.label}</span>
+                          <code className="truncate text-[10px] text-muted-foreground">
+                            {model.providerLabel} · {model.model}
+                          </code>
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              }
+            />
+            {swarmOptionDescriptors.map((descriptor) => {
+              const current = swarmSelection?.options?.find(
+                (option) => option.id === descriptor.id,
+              )?.value;
+              if (descriptor.type === "select") {
+                const value =
+                  typeof current === "string"
+                    ? current
+                    : (descriptor.currentValue ??
+                      descriptor.options.find((option) => option.isDefault)?.id ??
+                      descriptor.options[0]?.id ??
+                      "");
+                const label =
+                  descriptor.options.find((option) => option.id === value)?.label ?? value;
+                return (
+                  <SettingsRow
+                    description={descriptor.description ?? "Supported by the selected model."}
+                    key={descriptor.id}
+                    title={descriptor.label}
+                    control={
+                      <Select
+                        value={value}
+                        onValueChange={(next) => next && setSwarmOption(descriptor.id, next)}
+                      >
+                        <SelectTrigger
+                          aria-label={`Swarm explorer ${descriptor.label}`}
+                          className="w-full sm:w-48"
+                        >
+                          <SelectValue>{label}</SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup align="end" alignItemWithTrigger={false}>
+                          {descriptor.options.map((option) => (
+                            <SelectItem hideIndicator key={option.id} value={option.id}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                    }
+                  />
+                );
+              }
+              return (
+                <SettingsRow
+                  description={descriptor.description ?? "Supported by the selected model."}
+                  key={descriptor.id}
+                  title={descriptor.label}
+                  control={
+                    <Switch
+                      aria-label={`Swarm explorer ${descriptor.label}`}
+                      checked={
+                        typeof current === "boolean" ? current : (descriptor.currentValue ?? false)
+                      }
+                      onCheckedChange={(checked) => setSwarmOption(descriptor.id, checked)}
+                    />
+                  }
+                />
+              );
+            })}
+          </>
+        )}
+        <SettingsRow
+          {...searchableSetting("swarm-default-batch")}
+          description="Explorers launched when swarm.start omits a size."
+          title="Default batch size"
+          control={
+            <Input
+              aria-label="Swarm default batch size"
+              className="w-24"
+              min={1}
+              max={50}
+              type="number"
+              value={swarmDefaults.defaultBatchSize}
+              onChange={(event) => {
+                const next = Number(event.currentTarget.value);
+                if (Number.isInteger(next) && next >= 1 && next <= 50) {
+                  updateSwarm({ defaultBatchSize: next });
+                }
+              }}
+            />
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("swarm-max-batch")}
+          description="Hard cap on explorers in one batch, including explorers added later."
+          title="Maximum batch size"
+          control={
+            <Input
+              aria-label="Swarm maximum batch size"
+              className="w-24"
+              min={1}
+              max={50}
+              type="number"
+              value={swarmDefaults.maxBatchSize}
+              onChange={(event) => {
+                const next = Number(event.currentTarget.value);
+                if (Number.isInteger(next) && next >= 1 && next <= 50) {
+                  updateSwarm({ maxBatchSize: next });
+                }
+              }}
+            />
+          }
+        />
       </SettingsSection>
     </SettingsPageContainer>
   );

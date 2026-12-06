@@ -26,6 +26,12 @@ Co-agents appear beneath their parent while they work. Releasing or deleting a c
 
 Standalone threads can create co-agents. Their child workspaces remain isolated from unrelated standalone threads.
 
+## Swarm explorer threads
+
+A swarm launches a batch of read-only explorers with one shared instruction and individual tasks. Each explorer appears beneath its parent with a **Swarm explorer** badge, and the **Agents** right-panel tab groups the batch separately from native subagents. Swarm explorers may read, search, fetch, and query Argos read-only; they cannot create, modify, or delete files, processes, configuration, or canonical memory.
+
+Completed explorers deliver a compact signal. Collect the full result before releasing the explorer; releasing with an uncollected result requires an explicit confirmation. Interrupted or crashed explorers can be resumed, and tasks can be requeued or redistributed while the batch remains active.
+
 ## Pull requests and titles
 
 Link a pull request from its thread action so its state appears in the sidebar. Erebus can settle the thread when that pull request merges. The same action unlinks it.

@@ -1048,6 +1048,51 @@ function CoagentCoordinationTimelineRow({ message }: { message: TimelineMessage 
   );
 }
 
+interface SwarmSignalMessage {
+  readonly batchId: string;
+  readonly count: string | null;
+  readonly body: string;
+}
+
+function parseSwarmSignalMessage(text: string): SwarmSignalMessage | null {
+  const trimmed = text.trim();
+  const opening =
+    /^<erebus_swarm_signal\s+batch_id=("(?:\\.|[^"\\])*")\s+count="([^"]*)">\r?\n?/.exec(trimmed);
+  if (!opening?.[1] || !trimmed.endsWith("</erebus_swarm_signal>")) {
+    return null;
+  }
+  let batchId: string;
+  try {
+    batchId = JSON.parse(opening[1]) as string;
+  } catch {
+    return null;
+  }
+  const body = trimmed.slice(opening[0].length, -"</erebus_swarm_signal>".length).trim();
+  return { batchId, count: opening[2] ?? null, body };
+}
+
+function SwarmSignalTimelineRow({ message }: { message: TimelineMessage }) {
+  const signal = parseSwarmSignalMessage(message.text);
+  if (!signal) return null;
+  return (
+    <section className="-mx-1 space-y-0.5 px-1 py-0.5" aria-label="Swarm delivery signal">
+      <p className="px-0.5 pb-0.5 font-medium text-secondary-label text-[11px]">Swarm</p>
+      <div className="max-w-full rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-sm">
+        <div className="mb-1 flex items-center gap-1.5 text-muted-foreground text-xs">
+          <MessageCircleIcon className="size-3.5" aria-hidden="true" />
+          <span className="font-medium text-foreground/85">
+            {signal.count ?? "New"} completed result{signal.count === "1" ? "" : "s"} ready
+          </span>
+          <span className="ml-auto truncate font-mono text-[10px] text-muted-foreground/70">
+            {signal.batchId}
+          </span>
+        </div>
+        <p className="whitespace-pre-wrap text-xs text-muted-foreground">{signal.body}</p>
+      </div>
+    </section>
+  );
+}
+
 function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const [editing, setEditing] = useState(false);
@@ -1055,6 +1100,9 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   const [savingEdit, setSavingEdit] = useState(false);
   if (parseCoagentCoordinationMessage(row.message.text)) {
     return <CoagentCoordinationTimelineRow message={row.message} />;
+  }
+  if (parseSwarmSignalMessage(row.message.text)) {
+    return <SwarmSignalTimelineRow message={row.message} />;
   }
   const userImages = row.message.attachments ?? [];
   const displayedUserMessage = deriveDisplayedUserMessageState(row.message.text);

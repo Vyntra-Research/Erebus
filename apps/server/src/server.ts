@@ -139,6 +139,9 @@ import { ResearchSupervisorLive } from "./research/Layers/ResearchSupervisor.ts"
 import { ResearchToolControllerLive } from "./research/Layers/ResearchToolController.ts";
 import { CoagentRegistryLive } from "./coagents/Layers/CoagentRegistry.ts";
 import { CoagentToolControllerLive } from "./coagents/Layers/CoagentToolController.ts";
+import { SwarmToolControllerLive } from "./swarm/Layers/SwarmToolController.ts";
+import { SwarmSupervisorLive } from "./swarm/Layers/SwarmSupervisor.ts";
+import { SwarmStoreLive } from "./swarm/Layers/SwarmStore.ts";
 
 // Effect's default preemptive shutdown waits 20s before finalizing request scopes.
 // T3's primary transport is long-lived WebSocket RPC, whose Effect scope finalizer
@@ -309,8 +312,13 @@ const ResearchLayerLive = ResearchToolControllerLive.pipe(
   Layer.provideMerge(FindingReviewStoreLayerLive),
   Layer.provideMerge(CoagentRegistryLayerLive),
 );
+const SwarmLayerLive = Layer.mergeAll(
+  SwarmToolControllerLive,
+  SwarmSupervisorLive.pipe(Layer.provide(SwarmStoreLive)),
+).pipe(Layer.provideMerge(CoagentRegistryLayerLive), Layer.provideMerge(OrchestrationLayerLive));
 const CoagentLayerLive = CoagentToolControllerLive.pipe(
   Layer.provideMerge(CoagentRegistryLayerLive),
+  Layer.provideMerge(SwarmLayerLive),
   Layer.provideMerge(OrchestrationLayerLive),
 );
 const ErebusControlLayerLive = ResearchLayerLive.pipe(Layer.provideMerge(CoagentLayerLive));

@@ -23,13 +23,15 @@ import { ProjectionSnapshotQuery } from "../../orchestration/Services/Projection
 import { ProviderRegistry } from "../../provider/Services/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { isErebusThreadsToolCall } from "../coagentTools.ts";
+import { isErebusSwarmToolCall } from "../../swarm/swarmTools.ts";
+import { SwarmToolController } from "../../swarm/Services/SwarmToolController.ts";
 import { CoagentRegistry, type CoagentThreadLink } from "../Services/CoagentRegistry.ts";
 import {
   CoagentToolController,
   type CoagentToolContext,
 } from "../Services/CoagentToolController.ts";
 
-const MAX_DIRECT_CHILDREN = 4;
+const DEFAULT_MAX_COAGENTS = 4;
 const FORK_MESSAGE_LIMIT = 12;
 const FORK_CONTEXT_MAX_CHARS = 16_000;
 const COAGENT_THREAD_WINDOW_USER_TURNS = 20;
@@ -55,10 +57,7 @@ const sendInput = Schema.Struct({
 const interruptInput = Schema.Struct({ threadId: ThreadId });
 const releaseInput = Schema.Struct({ threadId: ThreadId });
 const waitInput = Schema.Struct({
-  threadIds: Schema.Array(ThreadId).check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(MAX_DIRECT_CHILDREN),
-  ),
+  threadIds: Schema.Array(ThreadId).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
   timeoutMs: Schema.optional(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 60_000 }))),
 });
 
@@ -177,7 +176,7 @@ const coordinationMessage = (input: {
     "</erebus_coagent_message>",
   ].join("\n");
 
-const principalInstructions = (isChild: boolean) =>
+const principalInstructions = (isChild: boolean, maxCoagents: number) =>
   isChild
     ? [
         "Erebus co-agent contract:",
@@ -194,7 +193,8 @@ const principalInstructions = (isChild: boolean) =>
     : [
         "Erebus task coordination contract:",
         "- Use threads.spawn only for independent, bounded horizontal dives into separate sinks or surfaces that are worth separate visible tasks.",
-        `- At most ${MAX_DIRECT_CHILDREN} direct co-agent tasks may exist. Co-agents cannot create more co-agents.`,
+        `- At most ${maxCoagents} direct co-agent tasks may exist. Co-agents cannot create more co-agents.`,
+        "- Use swarm.start for broad read-only coverage that benefits from many explorers and atomic task distribution. Swarm explorers deliver compact signals; call swarm.collect before releasing them.",
         "- Give each child a distinct scope, expected output, constraints, and stop condition. Avoid overlapping writes.",
         "- Delegate separate sinks or surfaces for horizontal coverage. State write ownership, evidence requirements, and stop conditions before spawning each child. Do not split one vertical line of work across co-agent tasks.",
         "- Use the provider's native subagents for vertical parallel work that supports the same task. A co-agent may use its own native subagents inside its assigned sink.",
@@ -214,6 +214,14 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionSnapshotQuery;
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   const serverSettings = yield* Effect.serviceOption(ServerSettingsService);
+  const swarmToolController = yield* Effect.serviceOption(SwarmToolController);
+
+  const currentMaxCoagents = Effect.gen(function* () {
+    const settings = Option.isSome(serverSettings)
+      ? yield* serverSettings.value.getSettings
+      : undefined;
+    return settings?.coagentDefaults.maxCoagents ?? DEFAULT_MAX_COAGENTS;
+  });
 
   const resolveChildModelSelection = Effect.fn("CoagentToolController.resolveChildModelSelection")(
     function* (
@@ -376,7 +384,7 @@ const make = Effect.gen(function* () {
     if (link) return target.id === link.parentThreadId || target.id === context.threadId;
     if (context.projectId !== null) return target.projectId === context.projectId;
     if (target.id === context.threadId) return true;
-    const children = yield* registry.listByParent(context.threadId);
+    const children = yield* registry.listByParent(context.threadId, "coagent");
     return children.some((candidate) => candidate.childThreadId === target.id);
   });
 
@@ -388,7 +396,7 @@ const make = Effect.gen(function* () {
     const link = Option.getOrUndefined(yield* callerLink(context));
     if (link) return target.id === link.parentThreadId;
     if (context.projectId !== null) return target.projectId === context.projectId;
-    const children = yield* registry.listByParent(context.threadId);
+    const children = yield* registry.listByParent(context.threadId, "coagent");
     return children.some((candidate) => candidate.childThreadId === target.id);
   });
 
@@ -420,7 +428,7 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     threadIds: ReadonlyArray<ThreadId>,
   ) {
-    const links = yield* registry.listByParent(parentThreadId);
+    const links = yield* registry.listByParent(parentThreadId, "coagent");
     const allowed = new Set(links.map((link) => link.childThreadId));
     if (threadIds.some((threadId) => !allowed.has(threadId))) return null;
     const snapshots = yield* Effect.forEach(threadIds, getThreadDetail);
@@ -429,27 +437,57 @@ const make = Effect.gen(function* () {
 
   return CoagentToolController.of({
     instructions: (context) =>
-      registry.getByChild(context.threadId).pipe(
-        Effect.map((link) => principalInstructions(Option.isSome(link))),
-        Effect.orElseSucceed(() => principalInstructions(false)),
-      ),
+      Effect.gen(function* () {
+        const link = yield* registry.getByChild(context.threadId);
+        if (Option.isSome(link) && link.value.kind === "swarm") {
+          return [
+            "Erebus swarm explorer contract:",
+            "- You are a read-only explorer. Do not create, modify, or delete files, processes, configuration, Argos nodes or relations, or external state.",
+            "- You may read, search, inspect, make authorized read-only HTTP requests through fetch/search tools, and query Argos read-only. Use only Argos read tools; never create, update, remove, merge, link, export, or sync Argos knowledge.",
+            "- Do not spawn co-agents or swarms. Do not submit Judge findings.",
+            "- Before you end your turn, call swarm.deliver with status completed, failed, or blocked, including exact evidence and artifacts.",
+          ].join("\n");
+        }
+        const maxCoagents = yield* currentMaxCoagents;
+        return principalInstructions(Option.isSome(link), maxCoagents);
+      }).pipe(Effect.orElseSucceed(() => principalInstructions(false, DEFAULT_MAX_COAGENTS))),
     handle: (context, params) =>
       Effect.gen(function* () {
-        if (!isErebusThreadsToolCall(params)) {
-          return failure("Unknown Erebus task coordination tool.", [params.tool]);
-        }
-
         const caller = yield* getThreadShell(context.threadId);
         if (!caller || caller.projectId !== context.projectId) {
           return failure("The calling task is not active in this Erebus coordination scope.");
         }
-        const childLink = Option.getOrUndefined(yield* callerLink(context));
+        const childLinkOption = yield* callerLink(context);
+        const childLink = Option.getOrUndefined(childLinkOption);
+
+        if (isErebusSwarmToolCall(params)) {
+          if (childLink) {
+            if (childLink.kind !== "swarm" || params.tool !== "deliver") {
+              return failure(
+                childLink.kind === "swarm"
+                  ? "A swarm explorer may only call swarm.deliver."
+                  : "A co-agent cannot launch or manage a swarm.",
+              );
+            }
+          }
+          if (Option.isNone(swarmToolController)) {
+            return failure("The Erebus swarm control plane is unavailable.");
+          }
+          return yield* swarmToolController.value.handle(context, params);
+        }
+
+        if (!isErebusThreadsToolCall(params)) {
+          return failure("Unknown Erebus task coordination tool.", [params.tool]);
+        }
+        if (childLink?.kind === "swarm") {
+          return failure("A swarm explorer cannot use task coordination tools.");
+        }
 
         switch (params.tool) {
           case "list": {
             const input = yield* Schema.decodeUnknownEffect(listInput)(params.arguments);
             if (input.scope === "children") {
-              const links = yield* registry.listByParent(context.threadId);
+              const links = yield* registry.listByParent(context.threadId, "coagent");
               const threads = yield* Effect.forEach(links, (link) =>
                 getThreadShell(link.childThreadId),
               );
@@ -482,7 +520,9 @@ const make = Effect.gen(function* () {
             }
             const snapshot = yield* projections.getShellSnapshot();
             const children =
-              context.projectId === null ? yield* registry.listByParent(context.threadId) : [];
+              context.projectId === null
+                ? yield* registry.listByParent(context.threadId, "coagent")
+                : [];
             const childIds = new Set(children.map((link) => link.childThreadId));
             return response({
               accepted: true,
@@ -532,20 +572,22 @@ const make = Effect.gen(function* () {
             }
             const childThreadId = ThreadId.make(NodeCrypto.randomUUID());
             const createdAt = yield* nowIso;
+            const maxCoagents = yield* currentMaxCoagents;
             const preparing: CoagentThreadLink = {
               childThreadId,
               parentThreadId: context.threadId,
               projectId: context.projectId,
               assignment: input.task.trim(),
               creationMode: input.mode,
+              kind: "coagent",
               status: "preparing",
               error: null,
               createdAt,
               updatedAt: createdAt,
             };
-            const reserved = yield* registry.reserve(preparing, MAX_DIRECT_CHILDREN);
+            const reserved = yield* registry.reserve(preparing, maxCoagents);
             if (!reserved) {
-              return failure(`This task already has the maximum ${MAX_DIRECT_CHILDREN} co-agents.`);
+              return failure(`This task already has the maximum ${maxCoagents} co-agents.`);
             }
 
             const result = yield* Effect.result(
@@ -639,7 +681,7 @@ const make = Effect.gen(function* () {
           case "interrupt": {
             const input = yield* Schema.decodeUnknownEffect(interruptInput)(params.arguments);
             if (childLink) return failure("A co-agent cannot interrupt another task.");
-            const links = yield* registry.listByParent(context.threadId);
+            const links = yield* registry.listByParent(context.threadId, "coagent");
             if (!links.some((link) => link.childThreadId === input.threadId)) {
               return failure("Only a direct co-agent may be interrupted through this tool.");
             }
@@ -692,7 +734,7 @@ const make = Effect.gen(function* () {
           case "release": {
             const input = yield* Schema.decodeUnknownEffect(releaseInput)(params.arguments);
             if (childLink) return failure("A co-agent cannot release another task.");
-            const link = (yield* registry.listByParent(context.threadId)).find(
+            const link = (yield* registry.listByParent(context.threadId, "coagent")).find(
               (candidate) => candidate.childThreadId === input.threadId,
             );
             if (!link || link.status === "released") {
