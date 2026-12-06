@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.47 - 2026-12-05
+
+### Added
+
+- The Obsidian export now includes an **Erebus Explorer** Base with views grouped by node kind and scope, plus graph color groups for hosts, origins, routes, operations, parameters, and WebSockets. Open the Base for the categorized sidebar and Obsidian's Graph View for the linked map.
+
 ## 2.0.0-beta.46 - 2026-12-05
 
 ### Fixed

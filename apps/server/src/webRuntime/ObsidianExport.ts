@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the vault exporter writes app-owned Markdown files.
+// @effect-diagnostics nodeBuiltinImport:off,preferSchemaOverJson:off - the vault exporter writes app-owned Markdown and Obsidian JSON config files.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -133,6 +133,7 @@ function noteFrontmatter(node: ExportNode): string {
     `firstSeen: ${yamlString(node.firstSeen)}`,
     `lastSeen: ${yamlString(node.lastSeen)}`,
     `evidenceCount: ${node.evidenceCount}`,
+    `inScope: ${node.inScope}`,
     `exportVersion: ${EXPORT_VERSION}`,
     "tags:",
     "  - erebus",
@@ -277,6 +278,137 @@ const targetDirectory = (workspaceRoot: string, requested: string | undefined): 
 
 const markerText = (generatedAt: string): string =>
   JSON.stringify({ version: EXPORT_VERSION, generatedAt });
+
+const EXPLORER_BASE_FILE = "Erebus Explorer.base";
+const GRAPH_COLORS: ReadonlyArray<{ readonly kind: string; readonly rgb: number }> = [
+  { kind: "host", rgb: 0x3b82f6 },
+  { kind: "origin", rgb: 0x06b6d4 },
+  { kind: "route", rgb: 0x22c55e },
+  { kind: "operation", rgb: 0xf59e0b },
+  { kind: "parameter", rgb: 0xa855f7 },
+  { kind: "websocket", rgb: 0xec4899 },
+];
+
+const explorerBaseText = `filters:
+  and:
+    - 'file.ext == "md"'
+    - kind
+properties:
+  file.name:
+    displayName: Note
+  kind:
+    displayName: Kind
+  label:
+    displayName: Label
+  evidenceCount:
+    displayName: Evidence
+  inScope:
+    displayName: In scope
+  firstSeen:
+    displayName: First seen
+  lastSeen:
+    displayName: Last seen
+views:
+  - type: table
+    name: All nodes
+    limit: 2000
+    groupBy:
+      property: kind
+      direction: ASC
+    order:
+      - file.name
+      - kind
+      - label
+      - evidenceCount
+      - lastSeen
+  - type: table
+    name: In scope
+    limit: 2000
+    filters: 'inScope == true'
+    groupBy:
+      property: kind
+      direction: ASC
+    order:
+      - file.name
+      - kind
+      - label
+      - evidenceCount
+      - lastSeen
+  - type: table
+    name: Hosts and origins
+    limit: 500
+    filters: 'kind == "host" or kind == "origin"'
+    order:
+      - file.name
+      - kind
+      - evidenceCount
+      - lastSeen
+  - type: table
+    name: Routes and operations
+    limit: 2000
+    filters: 'kind == "route" or kind == "operation"'
+    groupBy:
+      property: kind
+      direction: ASC
+    order:
+      - file.name
+      - label
+      - evidenceCount
+      - lastSeen
+  - type: table
+    name: Parameters
+    limit: 2000
+    filters: 'kind == "parameter"'
+    order:
+      - file.name
+      - label
+      - evidenceCount
+      - lastSeen
+  - type: table
+    name: WebSockets
+    limit: 500
+    filters: 'kind == "websocket"'
+    order:
+      - file.name
+      - label
+      - evidenceCount
+      - lastSeen
+`;
+
+const ensureGraphColors = (directory: string): Effect.Effect<void, never> =>
+  Effect.promise(async () => {
+    const graphDirectory = NodePath.join(directory, ".obsidian");
+    const graphPath = NodePath.join(graphDirectory, "graph.json");
+    await NodeFSP.mkdir(graphDirectory, { recursive: true }).catch(() => undefined);
+    let config: Record<string, unknown> = {};
+    try {
+      // @effect-diagnostics-next-line preferSchemaOverJson:off - Obsidian graph settings are an external JSON document.
+      const parsed: unknown = JSON.parse(await NodeFSP.readFile(graphPath, "utf8"));
+      if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+        config = parsed as Record<string, unknown>;
+      }
+    } catch {
+      config = {};
+    }
+    const groups = Array.isArray(config.colorGroups)
+      ? (config.colorGroups as Array<Record<string, unknown>>)
+      : [];
+    const existing = new Set(
+      groups
+        .map((group) => group.query)
+        .filter((query): query is string => typeof query === "string"),
+    );
+    for (const color of GRAPH_COLORS) {
+      const query = `[kind:${color.kind}]`;
+      if (existing.has(query)) continue;
+      groups.push({ query, color: { a: 1, rgb: color.rgb } });
+    }
+    config.colorGroups = groups;
+    // @effect-diagnostics-next-line preferSchemaOverJson:off - Obsidian reads its own JSON settings format.
+    await NodeFSP.writeFile(graphPath, `${JSON.stringify(config, null, 2)}\n`, "utf8").catch(
+      () => undefined,
+    );
+  });
 
 export const exportObsidianVault = (input: {
   readonly runtime: WebRuntimeClient["Service"];
@@ -467,6 +599,10 @@ export const exportObsidianVault = (input: {
     yield* writeText(NodePath.join(directory, "index.md"), `${indexText}\n`);
     written.add(NodePath.join(directory, "index.md"));
     noteCount += 1;
+    yield* writeText(NodePath.join(directory, EXPLORER_BASE_FILE), explorerBaseText);
+    written.add(NodePath.join(directory, EXPLORER_BASE_FILE));
+    noteCount += 1;
+    yield* ensureGraphColors(directory);
 
     const cleanDirectory = async (current: string, isRoot: boolean): Promise<void> => {
       const entries = await NodeFSP.readdir(current, { withFileTypes: true }).catch(() => []);
