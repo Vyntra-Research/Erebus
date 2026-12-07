@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-beta.53 - 2026-12-07
+
+### Fixed
+
+- A collected swarm result no longer stays in the Agents panel's pending count, and `swarm.status` reports the explorer's last delivery as collected.
+- An explorer that already delivered is no longer shown as running or as "ended without calling swarm.deliver" while the tail of its interrupted turn settles.
+
 ## 2.0.0-beta.52 - 2026-12-07
 
 ### Fixed

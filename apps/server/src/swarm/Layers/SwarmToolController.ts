@@ -511,6 +511,14 @@ const make = Effect.gen(function* () {
               };
         }
         if (threadStatus(shell) === "running") {
+          if (agent.taskId === null) {
+            // Delivery clears the assignment before the provider session
+            // settles. The tail of that turn must not turn an idle explorer
+            // back into a running one.
+            return agent.status === "running"
+              ? { ...agent, status: "idle" as const, lastError: null, updatedAt: now }
+              : agent;
+          }
           return agent.status === "running"
             ? agent
             : { ...agent, status: "running" as const, lastError: null, updatedAt: now };
@@ -526,6 +534,7 @@ const make = Effect.gen(function* () {
         const latestTurnState = shell.latestTurn?.state;
         if (
           agent.status === "running" &&
+          agent.taskId !== null &&
           (latestTurnState === "completed" ||
             latestTurnState === "interrupted" ||
             latestTurnState === "error")
@@ -533,7 +542,10 @@ const make = Effect.gen(function* () {
           return {
             ...agent,
             status: "blocked" as const,
-            lastError: "Explorer turn ended without calling swarm.deliver.",
+            lastError:
+              latestTurnState === "interrupted"
+                ? "Explorer was interrupted before delivering."
+                : "Explorer turn ended without calling swarm.deliver.",
             updatedAt: now,
           };
         }
@@ -563,6 +575,10 @@ const make = Effect.gen(function* () {
     ).length,
     agents: batch.agents.map((agent) => {
       const task = batch.tasks.find((candidate) => candidate.id === agent.taskId);
+      const lastDelivery = batch.tasks.findLast(
+        (candidate) =>
+          candidate.assignedAgentId === agent.childThreadId && candidate.result !== null,
+      );
       return {
         agentId: agent.childThreadId,
         name: agent.name,
@@ -571,7 +587,7 @@ const make = Effect.gen(function* () {
         taskTitle: task?.title ?? null,
         taskStatus: task?.status ?? null,
         deliveryStatus: task?.result?.status ?? agent.delivery?.status ?? null,
-        collected: task?.collectedAt !== null && task?.collectedAt !== undefined,
+        collected: lastDelivery?.collectedAt !== null && lastDelivery?.collectedAt !== undefined,
         lastError: agent.lastError,
       };
     }),
@@ -771,7 +787,23 @@ const make = Effect.gen(function* () {
         });
         return { batch: { ...current, tasks, updatedAt: now }, result: collected };
       });
-      if (mutation) results.push(...mutation.result);
+      if (mutation) {
+        results.push(...mutation.result);
+        for (const result of mutation.result) {
+          yield* appendActivity({
+            parentThreadId: parent.id,
+            kind: "swarm.agent.collected",
+            summary: `Swarm · ${
+              typeof result.agentName === "string" ? result.agentName : "Explorer"
+            } result collected`,
+            payload: {
+              batchId: batch.id,
+              agentId: result.agentId,
+              taskId: result.taskId,
+            },
+          });
+        }
+      }
     }
     if (results.length === 0) {
       return response({

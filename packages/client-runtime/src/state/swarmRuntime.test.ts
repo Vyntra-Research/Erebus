@@ -18,7 +18,7 @@ const activity = (
 });
 
 describe("foldSwarmActivities", () => {
-  it("builds a batch and updates an explorer after a delivery signal", () => {
+  it("builds a batch, updates an explorer after delivery, then clears it after collect", () => {
     const batches = foldSwarmActivities([
       activity("swarm.batch.started", {
         batchId: "batch-1",
@@ -65,14 +65,20 @@ describe("foldSwarmActivities", () => {
         },
         "2026-12-06T12:01:00.000Z",
       ),
+      activity(
+        "swarm.agent.collected",
+        { batchId: "batch-1", agentId: "agent-1", taskId: "task-1" },
+        "2026-12-06T12:02:00.000Z",
+      ),
     ]);
 
     expect(batches).toHaveLength(1);
-    expect(batches[0]?.pendingDeliveries).toBe(1);
+    expect(batches[0]?.pendingDeliveries).toBe(0);
     expect(batches[0]?.agents.find((agent) => agent.id === "agent-1")).toMatchObject({
       status: "delivered",
       deliveryStatus: "completed",
       taskTitle: "Task A",
+      collected: true,
     });
     expect(batches[0]?.agents.find((agent) => agent.id === "agent-2")).toMatchObject({
       status: "running",

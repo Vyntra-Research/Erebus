@@ -137,6 +137,25 @@ export function foldSwarmActivities(
         ).length,
         updatedAt: activity.createdAt,
       });
+      continue;
+    }
+
+    if (activity.kind === "swarm.agent.collected") {
+      const batch = batches.get(batchId);
+      if (!batch) continue;
+      const agentId = asString(payload.agentId);
+      if (!agentId) continue;
+      const agents = batch.agents.map((agent) =>
+        agent.id === agentId ? { ...agent, collected: true } : agent,
+      );
+      batches.set(batchId, {
+        ...batch,
+        agents,
+        pendingDeliveries: agents.filter(
+          (agent) => agent.deliveryStatus !== null && !agent.collected,
+        ).length,
+        updatedAt: activity.createdAt,
+      });
     }
   }
   return [...batches.values()].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));

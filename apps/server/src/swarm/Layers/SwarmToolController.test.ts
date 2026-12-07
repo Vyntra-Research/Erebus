@@ -228,6 +228,23 @@ layer("SwarmToolController", (it) => {
       });
       assert.deepEqual(parseResponse(secondCollect).results, []);
 
+      yield* awaitActivity(context.parentThreadId, "swarm.agent.collected");
+      const status = yield* call(controller, context, "status", { batchId: batch.batchId });
+      const statusBatch = (
+        parseResponse(status).batches as ReadonlyArray<{
+          readonly pendingDeliveries: number;
+          readonly agents: ReadonlyArray<{
+            readonly agentId: string;
+            readonly collected: boolean;
+          }>;
+        }>
+      )[0]!;
+      assert.strictEqual(statusBatch.pendingDeliveries, 0);
+      assert.strictEqual(
+        statusBatch.agents.find((agent) => agent.agentId === firstAgent.agentId)?.collected,
+        true,
+      );
+
       const secondAgent = batch.agents[1]!;
       const interrupted = yield* call(controller, context, "interrupt", {
         agentId: secondAgent.agentId,
