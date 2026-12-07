@@ -113,6 +113,11 @@ export function foldSwarmActivities(
       continue;
     }
 
+    if (activity.kind === "swarm.batch.closed") {
+      batches.delete(batchId);
+      continue;
+    }
+
     if (activity.kind === "swarm.agent.delivered") {
       const batch = batches.get(batchId);
       if (!batch) continue;

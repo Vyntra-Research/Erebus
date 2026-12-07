@@ -1042,7 +1042,73 @@ describe("openCodexThread", () => {
       NodeAssert.equal(startPayload?.approvalPolicy, "on-request");
       NodeAssert.equal(startPayload?.sandbox, "danger-full-access");
       NodeAssert.equal(startPayload?.developerInstructions, "persona:capri");
+      NodeAssert.equal(startPayload?.config, undefined);
       NodeAssert.deepStrictEqual(startPayload?.dynamicTools, dynamicTools);
+    }),
+  );
+
+  it.effect("keeps the Argos read tools callable on a read-only thread", () =>
+    Effect.gen(function* () {
+      let startPayload: CodexRpc.ClientRequestParamsByMethod["thread/start"] | undefined;
+      const client = {
+        request: <M extends "thread/start" | "thread/resume">(
+          method: M,
+          payload: CodexRpc.ClientRequestParamsByMethod[M],
+        ) => {
+          if (method === "thread/start") {
+            startPayload = payload as CodexRpc.ClientRequestParamsByMethod["thread/start"];
+          }
+          return Effect.succeed(
+            makeThreadOpenResponse(
+              "read-only-thread",
+            ) as CodexRpc.ClientRequestResponsesByMethod[M],
+          );
+        },
+      };
+
+      yield* openCodexThread({
+        client,
+        threadId: ThreadId.make("thread-read-only"),
+        runtimeMode: "read-only",
+        cwd: "/tmp/project",
+        requestedModel: "gpt-5.3-codex",
+        serviceTier: undefined,
+        resumeThreadId: undefined,
+      });
+
+      NodeAssert.equal(startPayload?.approvalPolicy, "never");
+      NodeAssert.equal(startPayload?.sandbox, "read-only");
+      const config = startPayload?.config as
+        | {
+            readonly plugins?: Readonly<
+              Record<
+                string,
+                {
+                  readonly mcp_servers?: Readonly<
+                    Record<
+                      string,
+                      {
+                        readonly default_tools_approval_mode?: string;
+                        readonly enabled_tools?: ReadonlyArray<string>;
+                      }
+                    >
+                  >;
+                }
+              >
+            >;
+          }
+        | undefined;
+      const argos = config?.plugins?.["argos@argos-marketplace"]?.mcp_servers?.argos;
+      NodeAssert.equal(argos?.default_tools_approval_mode, "approve");
+      NodeAssert.deepStrictEqual(argos?.enabled_tools, [
+        "argos_status",
+        "argos_search",
+        "argos_get_node",
+        "argos_list_nodes",
+        "argos_inspect_node",
+        "argos_map",
+        "argos_find_chains",
+      ]);
     }),
   );
 

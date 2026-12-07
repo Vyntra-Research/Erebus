@@ -172,7 +172,9 @@ layer("SwarmToolController", (it) => {
         readonly agents: ReadonlyArray<{ readonly agentId: string; readonly taskTitle: string }>;
       };
       assert.strictEqual(batch.agents.length, 2);
-      assert.deepEqual(batch.agents.map((agent) => agent.taskTitle).sort(), ["Task A", "Task B"]);
+      const assignedTitles = batch.agents.map((agent) => agent.taskTitle);
+      assert.strictEqual(new Set(assignedTitles).size, 2);
+      for (const title of assignedTitles) assert.match(title, /^Task [ABC]$/);
 
       for (const agent of batch.agents) {
         const child = yield* awaitThread(ThreadId.make(agent.agentId));
@@ -294,6 +296,103 @@ layer("SwarmToolController", (it) => {
       assert.isTrue(collected.success);
       const released = yield* call(controller, context, "release", { agentId });
       assert.isTrue(released.success);
+    }),
+  );
+
+  it.effect("closes a batch only after uncollected results are handled", () =>
+    Effect.gen(function* () {
+      const context = yield* seedParent("close-confirmation");
+      const controller = yield* SwarmToolController;
+      const started = yield* call(controller, context, "start", {
+        instruction: "Return one result and keep one task unfinished.",
+        tasks: [
+          { title: "Delivered task", description: "Inspect one surface." },
+          { title: "Unfinished task", description: "Inspect another surface." },
+        ],
+        size: 1,
+      });
+      assert.isTrue(started.success);
+      const batch = parseResponse(started).batch as {
+        readonly batchId: string;
+        readonly agents: ReadonlyArray<{ readonly agentId: string }>;
+      };
+      const agentId = batch.agents[0]!.agentId;
+
+      const delivered = yield* call(
+        controller,
+        { projectId: context.projectId, threadId: ThreadId.make(agentId), cwd: context.cwd },
+        "deliver",
+        { status: "completed", summary: "Bounded result." },
+      );
+      assert.isTrue(delivered.success);
+      const interrupted = yield* call(controller, context, "interrupt", { agentId });
+      assert.isTrue(interrupted.success);
+
+      const unconfirmed = yield* call(controller, context, "close", { batchId: batch.batchId });
+      assert.isFalse(unconfirmed.success);
+      assert.strictEqual(parseResponse(unconfirmed).status, "confirmationRequired");
+
+      const closed = yield* call(controller, context, "close", {
+        batchId: batch.batchId,
+        discardResults: true,
+      });
+      assert.isTrue(closed.success);
+      assert.strictEqual(parseResponse(closed).status, "closed");
+
+      const status = yield* call(controller, context, "status", { batchId: batch.batchId });
+      const statusBatch = (
+        parseResponse(status).batches as ReadonlyArray<{
+          readonly status: string;
+          readonly pendingTasks: number;
+          readonly pendingDeliveries: number;
+          readonly agents: ReadonlyArray<unknown>;
+        }>
+      )[0]!;
+      assert.strictEqual(statusBatch.status, "closed");
+      assert.strictEqual(statusBatch.pendingTasks, 0);
+      assert.strictEqual(statusBatch.pendingDeliveries, 0);
+      assert.strictEqual(statusBatch.agents.length, 0);
+    }),
+  );
+
+  it.effect("closes an abandoned batch whose explorers were already released", () =>
+    Effect.gen(function* () {
+      const context = yield* seedParent("close-abandoned");
+      const controller = yield* SwarmToolController;
+      const started = yield* call(controller, context, "start", {
+        instruction: "Abandon this batch.",
+        tasks: [
+          { title: "First task", description: "Inspect one surface." },
+          { title: "Second task", description: "Inspect another surface." },
+        ],
+        size: 1,
+      });
+      assert.isTrue(started.success);
+      const batch = parseResponse(started).batch as {
+        readonly batchId: string;
+        readonly agents: ReadonlyArray<{ readonly agentId: string }>;
+      };
+      const agentId = batch.agents[0]!.agentId;
+
+      const interrupted = yield* call(controller, context, "interrupt", { agentId });
+      assert.isTrue(interrupted.success);
+      const released = yield* call(controller, context, "release", { agentId });
+      assert.isTrue(released.success);
+
+      const closed = yield* call(controller, context, "close", { batchId: batch.batchId });
+      assert.isTrue(closed.success);
+      assert.strictEqual(parseResponse(closed).status, "closed");
+      assert.strictEqual(parseResponse(closed).interruptedTasks, 2);
+
+      const status = yield* call(controller, context, "status", { batchId: batch.batchId });
+      const statusBatch = (
+        parseResponse(status).batches as ReadonlyArray<{
+          readonly status: string;
+          readonly pendingTasks: number;
+        }>
+      )[0]!;
+      assert.strictEqual(statusBatch.status, "closed");
+      assert.strictEqual(statusBatch.pendingTasks, 0);
     }),
   );
 });

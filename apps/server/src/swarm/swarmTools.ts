@@ -216,6 +216,23 @@ export const EREBUS_SWARM_DYNAMIC_TOOL = {
     },
     {
       type: "function",
+      name: "close",
+      description:
+        "Close an active batch permanently. Explorer threads are deleted, unfinished tasks are marked interrupted, and no further work is assigned. Interrupt running explorers first. Uncollected deliveries require collect or discardResults=true.",
+      inputSchema: objectSchema(
+        {
+          batchId,
+          discardResults: {
+            type: "boolean",
+            description:
+              "Discard delivered results that have not been collected. Required only when such results exist.",
+          },
+        },
+        ["batchId"],
+      ),
+    },
+    {
+      type: "function",
       name: "deliver",
       description:
         "Swarm explorer only. Deliver the result of the assigned task before ending the turn. The coordinator receives a compact signal and collects the full result later.",

@@ -40,6 +40,11 @@ import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexRpc from "effect-codex-app-server/rpc";
 import * as EffectCodexSchema from "effect-codex-app-server/schema";
 
+import {
+  MANAGED_ARGOS_MCP_SERVER_NAME,
+  MANAGED_ARGOS_PLUGIN_ID,
+  MANAGED_ARGOS_READ_TOOLS,
+} from "../../argosToolPolicy.ts";
 import { buildCodexInitializeParams } from "./CodexProvider.ts";
 import { codexSessionAppServerArgs } from "./codexLaunchArgs.ts";
 import { readCodexThreadRolloutSize } from "../Drivers/CodexRolloutPathRepair.ts";
@@ -577,6 +582,26 @@ function readResumeCursorThreadId(
   return isCodexResumeCursorSchema(resumeCursor) ? resumeCursor.threadId : undefined;
 }
 
+/**
+ * Codex refuses an MCP tool call when the tool requires approval and the
+ * thread's approval policy is `never`. Read-only explorer threads have no one
+ * to answer a prompt, so they would lose every Argos tool. Restrict the
+ * plugin's MCP surface to its read tools and approve those directly; the
+ * write tools stay undiscoverable for the thread.
+ */
+const readOnlyThreadConfig = {
+  plugins: {
+    [MANAGED_ARGOS_PLUGIN_ID]: {
+      mcp_servers: {
+        [MANAGED_ARGOS_MCP_SERVER_NAME]: {
+          default_tools_approval_mode: "approve",
+          enabled_tools: [...MANAGED_ARGOS_READ_TOOLS],
+        },
+      },
+    },
+  },
+} as const;
+
 function runtimeModeToThreadConfig(input: RuntimeMode): {
   readonly approvalPolicy: EffectCodexSchema.V2ThreadStartParams__AskForApproval;
   readonly sandbox: EffectCodexSchema.V2ThreadStartParams__SandboxMode;
@@ -661,6 +686,7 @@ function buildThreadStartParams(input: {
     approvalPolicy: config.approvalPolicy,
     sandbox: config.sandbox,
     approvalsReviewer: config.approvalsReviewer,
+    ...(input.runtimeMode === "read-only" ? { config: readOnlyThreadConfig } : {}),
     ...(input.dynamicTools ? { dynamicTools: input.dynamicTools } : {}),
     ...(input.model ? { model: input.model } : {}),
     ...(input.serviceTier ? { serviceTier: input.serviceTier } : {}),

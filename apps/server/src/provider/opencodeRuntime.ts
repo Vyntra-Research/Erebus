@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/unstable/process";
 
+import { MANAGED_ARGOS_MCP_SERVER_NAME, MANAGED_ARGOS_READ_TOOLS } from "../argosToolPolicy.ts";
 import { isWindowsCommandNotFound } from "../processRunner.ts";
 import { collectStreamAsString } from "./providerSnapshot.ts";
 import * as NetService from "@t3tools/shared/Net";
@@ -399,6 +400,14 @@ export function buildOpenCodePermissionRules(runtimeMode: RuntimeMode): Permissi
       // read-only swarm explorer must call to report back. Allow only the
       // delivery; the rest of the fallback namespace stays denied.
       { permission: "erebus-research_swarm_deliver", pattern: "*", action: "allow" },
+      // The managed Argos server registers `argos_*` tools, so the action is
+      // `argos_argos_*`. Keep the read subset an explorer may query; every
+      // write tool stays behind the blanket deny.
+      ...MANAGED_ARGOS_READ_TOOLS.map((tool) => ({
+        permission: `${MANAGED_ARGOS_MCP_SERVER_NAME}_${tool}`,
+        pattern: "*",
+        action: "allow" as const,
+      })),
     ];
   }
 

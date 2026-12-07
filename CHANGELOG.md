@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.0.0-beta.54 - 2026-12-07
+
+### Added
+
+- `swarm.close` ends a batch: explorer threads are removed, unfinished tasks are marked interrupted, and the batch leaves the Agents panel. Uncollected deliveries must be collected first or explicitly discarded with `discardResults`.
+
+### Fixed
+
+- Read-only Codex swarm explorers keep the managed Argos read tools. The thread now limits the Argos MCP server to status, search, get, list, inspect, map, and chains, and approves those calls directly instead of losing every MCP call to the read-only approval policy.
+- Read-only OpenCode threads keep the same Argos read tools. The delivery-only allow from beta.52 is unchanged.
+- A closed swarm batch disappears from the Agents panel, and the delivery lifecycle test no longer depends on task shuffle order.
+
 ## 2.0.0-beta.53 - 2026-12-07
 
 ### Fixed

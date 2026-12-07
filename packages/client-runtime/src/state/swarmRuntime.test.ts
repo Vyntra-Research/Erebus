@@ -85,4 +85,27 @@ describe("foldSwarmActivities", () => {
       deliveryStatus: null,
     });
   });
+
+  it("removes a batch from the panel when it is closed", () => {
+    const batches = foldSwarmActivities([
+      activity("swarm.batch.started", {
+        batchId: "batch-2",
+        instruction: "Abandoned batch",
+        status: "active",
+        createdAt: "2026-12-06T12:00:00.000Z",
+        updatedAt: "2026-12-06T12:00:00.000Z",
+        tasks: 2,
+        pendingTasks: 2,
+        pendingDeliveries: 0,
+        agents: [],
+      }),
+      activity(
+        "swarm.batch.closed",
+        { batchId: "batch-2", releasedAgents: 0, interruptedTasks: 2 },
+        "2026-12-06T12:01:00.000Z",
+      ),
+    ]);
+
+    expect(batches).toHaveLength(0);
+  });
 });

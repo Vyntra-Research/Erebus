@@ -108,6 +108,10 @@ const releaseInput = Schema.Struct({
   agentId: Schema.String,
   discardResult: Schema.optional(Schema.Boolean),
 });
+const closeInput = Schema.Struct({
+  batchId: Schema.String,
+  discardResults: Schema.optional(Schema.Boolean),
+});
 const deliverInput = Schema.Struct({
   status: Schema.Literals(["completed", "failed", "blocked"]),
   summary: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(12_000)),
@@ -1299,6 +1303,110 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const handleClose = Effect.fn("SwarmToolController.close")(function* (
+    context: SwarmToolContext,
+    params: { readonly arguments: unknown },
+  ) {
+    const input = yield* Schema.decodeUnknownEffect(closeInput)(params.arguments);
+    const parent = yield* parentContext(context);
+    if (!parent) return failure("Only a principal task can close a swarm batch.");
+    const batch = yield* store.get(input.batchId);
+    if (!batch || batch.parentThreadId !== parent.id) {
+      return failure("The swarm batch does not belong to this task.");
+    }
+    if (batch.status === "closed") {
+      return response({ accepted: true, status: "closed", batchId: batch.id });
+    }
+    const running = batch.agents.filter(
+      (agent) => agent.status === "running" || agent.status === "preparing",
+    );
+    if (running.length > 0) {
+      return failure(
+        `Interrupt the running explorers before closing the batch: ${running
+          .map((agent) => agent.name)
+          .join(", ")}.`,
+      );
+    }
+    const uncollected = batch.tasks.filter(
+      (task) => task.result !== null && task.collectedAt === null,
+    );
+    if (uncollected.length > 0 && input.discardResults !== true) {
+      return response(
+        {
+          accepted: false,
+          status: "confirmationRequired",
+          message:
+            "This batch has delivered results that have not been collected. Call swarm.collect first, or repeat swarm.close with discardResults=true to discard them.",
+          batchId: batch.id,
+          pendingResults: uncollected.map((task) => ({
+            taskId: task.id,
+            title: task.title,
+            agentId: task.assignedAgentId,
+            status: task.result?.status ?? null,
+          })),
+        },
+        false,
+      );
+    }
+    const now = yield* nowIso;
+    const interruptedTasks = batch.tasks.filter(
+      (task) => task.status === "pending" || task.status === "assigned",
+    ).length;
+    yield* store.mutate(batch.id, (current) => ({
+      batch: {
+        ...current,
+        status: "closed" as const,
+        agents: [],
+        tasks: current.tasks.map((task) => {
+          if (task.status === "pending" || task.status === "assigned") {
+            return {
+              ...task,
+              status: "interrupted" as const,
+              assignedAgentId: null,
+              updatedAt: now,
+            };
+          }
+          if (input.discardResults === true && task.result !== null && task.collectedAt === null) {
+            return { ...task, collectedAt: now, updatedAt: now };
+          }
+          return task;
+        }),
+        updatedAt: now,
+      },
+      result: null,
+    }));
+    yield* Effect.forEach(
+      batch.agents,
+      (agent) =>
+        engine
+          .dispatch({
+            type: "thread.delete",
+            commandId: CommandId.make(`swarm-close:${uuid()}`),
+            threadId: agent.childThreadId,
+          })
+          .pipe(Effect.ignore),
+      { concurrency: 4 },
+    );
+    yield* appendActivity({
+      parentThreadId: parent.id,
+      kind: "swarm.batch.closed",
+      summary: `Closed swarm · ${batch.agents.length} explorers · ${interruptedTasks} tasks interrupted`,
+      payload: {
+        batchId: batch.id,
+        releasedAgents: batch.agents.length,
+        interruptedTasks,
+        discardedResults: input.discardResults === true ? uncollected.length : 0,
+      },
+    });
+    return response({
+      accepted: true,
+      status: "closed",
+      batchId: batch.id,
+      releasedAgents: batch.agents.length,
+      interruptedTasks,
+    });
+  });
+
   const handleDeliver = Effect.fn("SwarmToolController.deliver")(function* (
     context: SwarmToolContext,
     params: { readonly arguments: unknown },
@@ -1419,6 +1527,8 @@ const make = Effect.gen(function* () {
           return yield* handleRelease(context, params);
         case "releaseIdle":
           return yield* handleReleaseIdle(context, params);
+        case "close":
+          return yield* handleClose(context, params);
         case "deliver":
           return failure("Only an active swarm explorer may deliver a result.");
         default:

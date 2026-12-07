@@ -59,6 +59,13 @@ describe("buildOpenCodePermissionRules", () => {
     // blanket deny, so a read-only explorer cannot launch a swarm itself.
     NodeAssert.equal(actionFor("read-only", "erebus-research_swarm_start"), undefined);
   });
+
+  it("keeps Argos read tools callable without exposing its write tools", () => {
+    NodeAssert.equal(actionFor("read-only", "argos_argos_status"), "allow");
+    NodeAssert.equal(actionFor("read-only", "argos_argos_search"), "allow");
+    NodeAssert.equal(actionFor("read-only", "argos_argos_create_node"), undefined);
+    NodeAssert.equal(actionFor("read-only", "argos_argos_update_node"), undefined);
+  });
 });
 
 describe("fullAccessQuestionAnswers", () => {
