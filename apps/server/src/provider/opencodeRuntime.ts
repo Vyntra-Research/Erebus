@@ -393,6 +393,12 @@ export function buildOpenCodePermissionRules(runtimeMode: RuntimeMode): Permissi
       { permission: "write", pattern: "*", action: "deny" },
       { permission: "patch", pattern: "*", action: "deny" },
       { permission: "external_directory", pattern: "*", action: "deny" },
+      // OpenCode treats an MCP tool as the permission action
+      // `<server>_<tool>`. Without an explicit allow, the blanket deny above
+      // also hides every MCP tool from the model, including the delivery a
+      // read-only swarm explorer must call to report back. Allow only the
+      // delivery; the rest of the fallback namespace stays denied.
+      { permission: "erebus-research_swarm_deliver", pattern: "*", action: "allow" },
     ];
   }
 

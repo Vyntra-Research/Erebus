@@ -429,7 +429,7 @@ standaloneCoagentLayer("CodexAdapterLive standalone co-agents", (it) => {
       NodeAssert.ok(runtime);
       NodeAssert.deepStrictEqual(
         runtime.options.dynamicTools?.map((tool) => tool.name),
-        ["research", "threads"],
+        ["research", "threads", "swarm"],
       );
       const handleDynamicTool = runtime.options.handleDynamicTool;
       NodeAssert.ok(handleDynamicTool);

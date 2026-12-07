@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.52 - 2026-12-07
+
+### Fixed
+
+- Read-only OpenCode sessions no longer lose every MCP tool to the session's blanket permission deny. Swarm explorers can call `swarm_deliver` again, so a batch can report its results instead of ending every task with a missing delivery.
+
 ## 2.0.0-beta.51 - 2026-12-06
 
 ### Fixed

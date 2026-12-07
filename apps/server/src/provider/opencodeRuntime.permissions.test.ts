@@ -52,6 +52,13 @@ describe("buildOpenCodePermissionRules", () => {
     NodeAssert.equal(actionFor("read-only", "edit"), "deny");
     NodeAssert.equal(actionFor("read-only", "write"), "deny");
   });
+
+  it("lets a read-only explorer deliver its result through the fallback", () => {
+    NodeAssert.equal(actionFor("read-only", "erebus-research_swarm_deliver"), "allow");
+    // Only delivery: the rest of the fallback namespace stays behind the
+    // blanket deny, so a read-only explorer cannot launch a swarm itself.
+    NodeAssert.equal(actionFor("read-only", "erebus-research_swarm_start"), undefined);
+  });
 });
 
 describe("fullAccessQuestionAnswers", () => {
