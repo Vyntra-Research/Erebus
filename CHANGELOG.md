@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-beta.57 - 2026-12-08
+
+### Changed
+
+- The web capture full-text index now stores a bounded 16 KB body preview per exchange, with the response getting the budget first, instead of up to 256 KB of request plus 256 KB of response. Full bodies stay in the blob store and are read on demand. New captures use the smaller index automatically.
+
+### Added
+
+- `erebus-webd --compact-fts --data-dir <dir>` rebuilds an existing capture index with the bounded preview, optimizes the FTS segments, and vacuums the database. Run it while the web runtime is stopped.
+
 ## 2.0.0-beta.56 - 2026-12-08
 
 ### Added
