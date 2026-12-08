@@ -1019,7 +1019,13 @@ export function deriveEffectiveComposerModelState(input: {
 }): EffectiveComposerModelState {
   const baseModelCandidate =
     input.threadModelSelection?.model ?? input.projectModelSelection?.model ?? null;
+  // Prefer the thread's persisted model even when the provider's current
+  // model list is temporarily incomplete. Resolving to the first available
+  // model here silently switches a running thread (for example during a
+  // provider outage) instead of letting the turn fail with "model
+  // unavailable".
   const baseModel =
+    normalizeModelSlug(baseModelCandidate, input.selectedProvider) ??
     (input.selectedInstanceId
       ? resolveAppModelSelectionForInstance(
           input.selectedInstanceId,
@@ -1034,7 +1040,6 @@ export function deriveEffectiveComposerModelState(input: {
       input.providers,
       baseModelCandidate,
     ) ??
-    normalizeModelSlug(baseModelCandidate, input.selectedProvider) ??
     getDefaultServerModel(input.providers, input.selectedProvider);
   // Look up the instance's saved selection first; fall back to the
   // driver-kind bucket so legacy kind-keyed drafts still resolve. Every
@@ -1050,7 +1055,8 @@ export function deriveEffectiveComposerModelState(input: {
     ? (input.selectedInstanceId ?? ProviderInstanceId.make(input.selectedProvider))
     : ProviderInstanceId.make(input.selectedProvider);
   const selectedModel = activeSelection?.model
-    ? (resolveAppModelSelectionForInstance(
+    ? (normalizeModelSlug(activeSelection.model, input.selectedProvider) ??
+      resolveAppModelSelectionForInstance(
         activeSelectionInstanceId,
         input.settings,
         input.providers,

@@ -225,7 +225,7 @@ export const EREBUS_SWARM_DYNAMIC_TOOL = {
       type: "function",
       name: "close",
       description:
-        "Close an active batch permanently. Explorer threads are deleted, unfinished tasks are marked interrupted, and no further work is assigned. Interrupt running explorers first. Uncollected deliveries require collect or discardResults=true.",
+        "Close an active batch permanently. Running explorers are interrupted, their threads are deleted, unfinished tasks are marked interrupted, and no further work is assigned. Uncollected deliveries require collect or discardResults=true.",
       inputSchema: objectSchema(
         {
           batchId,

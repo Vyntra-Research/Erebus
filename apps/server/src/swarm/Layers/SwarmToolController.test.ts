@@ -388,8 +388,6 @@ layer("SwarmToolController", (it) => {
         { status: "completed", summary: "Bounded result." },
       );
       assert.isTrue(delivered.success);
-      const interrupted = yield* call(controller, context, "interrupt", { agentId });
-      assert.isTrue(interrupted.success);
 
       const unconfirmed = yield* call(controller, context, "close", { batchId: batch.batchId });
       assert.isFalse(unconfirmed.success);

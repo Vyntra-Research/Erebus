@@ -1343,16 +1343,6 @@ const make = Effect.gen(function* () {
     if (batch.status === "closed") {
       return response({ accepted: true, status: "closed", batchId: batch.id });
     }
-    const running = batch.agents.filter(
-      (agent) => agent.status === "running" || agent.status === "preparing",
-    );
-    if (running.length > 0) {
-      return failure(
-        `Interrupt the running explorers before closing the batch: ${running
-          .map((agent) => agent.name)
-          .join(", ")}.`,
-      );
-    }
     const uncollected = batch.tasks.filter(
       (task) => task.result !== null && task.collectedAt === null,
     );
@@ -1401,6 +1391,24 @@ const make = Effect.gen(function* () {
       },
       result: null,
     }));
+    // Remove the agents from the batch before stopping their sessions. The
+    // supervisor then ignores every late settle event for this closed batch
+    // instead of sending a delivery reminder that would start a new turn.
+    yield* Effect.forEach(
+      batch.agents,
+      (agent) =>
+        agent.status === "running" || agent.status === "preparing"
+          ? engine
+              .dispatch({
+                type: "thread.turn.interrupt",
+                commandId: CommandId.make(`swarm-close-interrupt:${uuid()}`),
+                threadId: agent.childThreadId,
+                createdAt: now,
+              })
+              .pipe(Effect.ignore)
+          : Effect.void,
+      { concurrency: 4 },
+    );
     yield* Effect.forEach(
       batch.agents,
       (agent) =>

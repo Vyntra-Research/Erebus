@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-beta.58 - 2026-12-08
+
+### Fixed
+
+- `swarm.close` now interrupts running explorers itself and removes them from the batch before stopping their threads. The delivery supervisor ignores closed batches and blocked or released explorers, so its "ended without delivery" reminder can no longer restart a swarm the coordinator is closing.
+- An existing thread keeps its persisted model when the provider's model list is temporarily incomplete. The composer no longer silently swaps to another model during a provider outage; the turn fails with "model unavailable" instead.
+
 ## 2.0.0-beta.57 - 2026-12-08
 
 ### Changed

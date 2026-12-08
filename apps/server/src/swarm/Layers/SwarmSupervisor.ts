@@ -105,8 +105,14 @@ const make = Effect.gen(function* () {
     if (!index) return;
     const batch = yield* store.get(index.batchId);
     if (!batch) return;
+    if (batch.status === "closed") return;
     const agent = batch.agents.find((candidate) => candidate.childThreadId === input.threadId);
-    if (!agent?.taskId) return;
+    if (!agent) return;
+    // A coordinator interrupt marks the agent blocked before the provider
+    // session settles. Never turn that into a delivery reminder that starts a
+    // new turn.
+    if (agent.status === "blocked" || agent.status === "released") return;
+    if (!agent.taskId) return;
     const task = batch.tasks.find((candidate) => candidate.id === agent.taskId);
     if (!task || task.result !== null) return;
 
