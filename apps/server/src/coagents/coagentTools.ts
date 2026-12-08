@@ -17,7 +17,7 @@ export const EREBUS_THREADS_DYNAMIC_TOOL = {
   type: "namespace",
   name: EREBUS_THREADS_NAMESPACE,
   description:
-    "Durable task coordination for bounded horizontal work. Co-agent tasks cannot spawn more co-agent tasks.",
+    "Erebus co-agent coordination for bounded horizontal work. These are managed child threads visible in the Agents panel, not the provider's native subagents and not swarm explorers. Co-agent tasks cannot spawn more co-agent tasks.",
   tools: [
     {
       type: "function",
@@ -57,7 +57,7 @@ export const EREBUS_THREADS_DYNAMIC_TOOL = {
       type: "function",
       name: "spawn",
       description:
-        "Create one direct co-agent task and start its bounded assignment. blank starts with only the assignment and coordination contract; fork also includes a bounded copy of recent completed parent context. The child inherits the parent's linked project when present, standalone state otherwise, plus workspace, interaction mode, and Erebus integrations. Its model and options use the configured co-agent default. Set `model` or `options` only when the user explicitly asked for a different model or reasoning effort. The configured maximum co-agents per parent is enforced by the server.",
+        "Create one direct Erebus co-agent task and start its bounded assignment. This is the user's \"co-agent\": a managed, visible child thread for an independent horizontal workstream. It is not the provider's native subagent (vertical-only) and not a swarm explorer (broad read-only recon). Use it for separate sinks or surfaces and for parallel work the user wants as a durable task. blank starts with only the assignment and coordination contract; fork also includes a bounded copy of recent completed parent context. The child inherits the parent's linked project when present, standalone state otherwise, plus workspace, interaction mode, and Erebus integrations. Its model and options use the configured co-agent default. Set `model` or `options` only when the user explicitly asked for a different model or reasoning effort. The configured maximum co-agents per parent is enforced by the server.",
       inputSchema: objectSchema(
         {
           mode: {

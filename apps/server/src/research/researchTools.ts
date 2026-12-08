@@ -14,8 +14,13 @@ The current erebus-research tools are calculate_cvss, get_status,
 submit_finding, revise_finding, threads_* for task coordination, and swarm_*
 for read-only explorer swarms. The fallback names map to their dotted native
 tools (for example swarm_start is swarm.start and swarm_deliver is
-swarm.deliver). get_status accepts {} or {findingId}; calculate_cvss requires
-{vector}.
+swarm.deliver). Delegation routing: threads_* are Erebus co-agents (managed
+child threads for durable horizontal work and parallel workstreams); the
+provider's native subagent tool is separate and vertical-only; swarm_* is broad
+read-only reconnaissance that produces observations, hypotheses, and candidate
+vectors. Use the mechanism the user names: "co-agent" means threads_*,
+"subagent" means the provider tool, and "swarm" means swarm_*. get_status
+accepts {} or {findingId}; calculate_cvss requires {vector}.
 submit_finding and revise_finding require exactly findingId, revision,
 supersedesEvaluationId, title, target, findingPath, and pocPath. For revision 1,
 use submit_finding with supersedesEvaluationId=null. Artifact paths are

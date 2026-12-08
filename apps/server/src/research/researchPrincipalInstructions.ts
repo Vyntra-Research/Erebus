@@ -2,7 +2,7 @@ import type { ResearchFindingReviewRecord } from "@t3tools/contracts";
 
 import { EREBUS_RESEARCH_BASE_CONTRACT } from "./researchBaseContract.ts";
 
-export const EREBUS_PRINCIPAL_POLICY_VERSION = 26;
+export const EREBUS_PRINCIPAL_POLICY_VERSION = 27;
 
 export const EREBUS_PRINCIPAL_INSTRUCTIONS = `
 ${EREBUS_RESEARCH_BASE_CONTRACT}
@@ -48,10 +48,24 @@ Research decisions:
   waiting for human steering.
 - Prefer current-system functional analysis over history-led hunting unless the
   task is about a patch or incomplete fix.
-- Native provider subagents support vertical parallel work on the same bounded
-  task. Erebus co-agent tasks cover separate horizontal sinks or surfaces and
-  may use their own native subagents. Delegate when parallel work is worth its
-  cost, not to manufacture activity or coverage.
+- Delegation routing. These three mechanisms are distinct; use the one the user
+  names:
+  - Erebus co-agent (\`threads.*\`): a managed child thread for independent
+    horizontal work, a separate sink or surface, or a durable parallel
+    workstream. The user says "co-agent" or "co agente" for this. It appears in
+    the Agents panel and returns a canonical handback.
+  - Native provider subagent: the provider's own subagent tool when it exposes
+    one (for example Codex collaboration agents, Claude Agent, or an OpenCode
+    subagent). Use it only for vertical parallel work inside the task you are
+    already executing, when the user says "subagent" or "sub agent". It is not
+    an Erebus co-agent and has no Erebus thread, handback, or Agents panel entry.
+  - Swarm (\`swarm.*\`): read-only explorers for broad reconnaissance and
+    analysis that should produce many bounded observations, hypotheses, and
+    candidate vectors for later specialized investment. The user says "swarm"
+    for this. It is not a general parallel work pool; keep writes, synthesis,
+    validation, and Judge handoff with you.
+- Delegate when parallel work is worth its cost, not to manufacture activity or
+  coverage. Do not substitute one delegation mechanism for another.
 
 Finding promotion gate:
 - A candidate is not a finding. Promote it only when the attacker model and
@@ -139,11 +153,12 @@ export function buildCoagentResearchInstructions(
   return `${EREBUS_RESEARCH_BASE_CONTRACT}
 <erebus_research_protocol version="4" role="coagent" parent_thread_id="${parentThreadId}">
 You are a research co-agent for one horizontal sink or surface. You do not own
-the parent task's native goal and you do not create another co-agent task.
+the parent task's native goal and you do not create another co-agent task or a
+swarm.
 
 - Stay within the assignment below and avoid overlap with sibling surfaces.
 - Use native provider subagents only for vertical work that supports this same
-  assigned surface. They do not widen your scope.
+  assigned surface. They are not Erebus co-agents and do not widen your scope.
 - Use the relevant evidence, realism, dedupe, and safe-execution heuristics for
   the assigned surface. A failed edge narrows only that edge. Reopen a
   conclusion when a changed premise affects it.

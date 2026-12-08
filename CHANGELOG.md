@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.55 - 2026-12-08
+
+### Changed
+
+- The principal and co-agent instructions now separate the three delegation mechanisms explicitly: Erebus co-agents via `threads.*` for durable horizontal workstreams, the provider's native subagent tool for vertical work inside the current task, and `swarm.*` explorers for broad read-only reconnaissance that produces hypotheses and candidate vectors. The user's wording maps to the matching mechanism: "co-agent" to `threads.*`, "subagent" to the provider tool, and "swarm" to `swarm.*`.
+
 ## 2.0.0-beta.54 - 2026-12-07
 
 ### Added

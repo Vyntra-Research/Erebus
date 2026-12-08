@@ -40,13 +40,13 @@ export const EREBUS_SWARM_DYNAMIC_TOOL = {
   type: "namespace",
   name: EREBUS_SWARM_NAMESPACE,
   description:
-    "Read-only explorer swarms for broad surface coverage. Swarm explorers receive one task at a time and deliver a bounded result to the coordinator.",
+    "Read-only explorer swarms for broad reconnaissance and hypothesis generation. Use for wide read-only coverage that should produce bounded observations, hypotheses, and candidate vectors for later specialized work. Swarm explorers are not Erebus co-agents and do not replace the provider's native subagents.",
   tools: [
     {
       type: "function",
       name: "start",
       description:
-        "Launch a batch of read-only swarm explorers with a shared general instruction and individual tasks. The default batch size is 10. Tasks are claimed atomically by idle explorers, and surplus tasks stay pending until an explorer delivers and becomes idle.",
+        'Launch a batch of read-only swarm explorers for broad reconnaissance and analysis. This is the user\'s "swarm": many bounded read-only observers producing compact signals, hypotheses, and candidate vectors for later specialized investment. It is not a general parallel-execution pool and not a co-agent batch; keep writes, synthesis, validation, and Judge handoff with the principal. The default batch size is 10. Tasks are claimed atomically by idle explorers, and surplus tasks stay pending until an explorer delivers and becomes idle.',
       inputSchema: objectSchema(
         {
           instruction: {
