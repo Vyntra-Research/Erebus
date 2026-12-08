@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-beta.56 - 2026-12-08
+
+### Added
+
+- `swarm.start` accepts an optional absolute `workspace` as the batch's read-only root. A standalone thread can now point its explorers at a source checkout outside its managed workspace without granting writes; omitting it keeps the parent workspace and its workspace-bound capture and Argos context.
+
+### Changed
+
+- Swarm coordinator and explorer instructions now state the read-only capability boundary: file reads inside the batch workspace, public fetch/search, and Argos read tools; no shell commands, writes, installs, browser control, or capture-state changes. Explorers deliver blocked instead of substituting public sources for local-only evidence, and the coordinator is told to use a co-agent when the work needs commands, writes, exploitation, or a shared browser session.
+
 ## 2.0.0-beta.55 - 2026-12-08
 
 ### Changed

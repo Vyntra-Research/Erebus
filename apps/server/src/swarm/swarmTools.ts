@@ -46,7 +46,7 @@ export const EREBUS_SWARM_DYNAMIC_TOOL = {
       type: "function",
       name: "start",
       description:
-        'Launch a batch of read-only swarm explorers for broad reconnaissance and analysis. This is the user\'s "swarm": many bounded read-only observers producing compact signals, hypotheses, and candidate vectors for later specialized investment. It is not a general parallel-execution pool and not a co-agent batch; keep writes, synthesis, validation, and Judge handoff with the principal. The default batch size is 10. Tasks are claimed atomically by idle explorers, and surplus tasks stay pending until an explorer delivers and becomes idle.',
+        'Launch a batch of read-only swarm explorers for broad reconnaissance and analysis. This is the user\'s "swarm": many bounded read-only observers producing compact signals, hypotheses, and candidate vectors for later specialized investment. It is not a general parallel-execution pool and not a co-agent batch; keep writes, synthesis, validation, and Judge handoff with the principal. Explorers can read the batch workspace, fetch/search public web, and use Argos read tools; they cannot run shell commands, write, install, drive the browser, or change capture state. The default batch size is 10. Tasks are claimed atomically by idle explorers, and surplus tasks stay pending until an explorer delivers and becomes idle.',
       inputSchema: objectSchema(
         {
           instruction: {
@@ -69,6 +69,13 @@ export const EREBUS_SWARM_DYNAMIC_TOOL = {
             maximum: 50,
             description:
               "Number of explorers to launch. Omit to use the configured swarm default (10).",
+          },
+          workspace: {
+            type: "string",
+            minLength: 1,
+            maxLength: 4096,
+            description:
+              "Optional absolute directory the explorers may read, used as their read-only workspace. Defaults to the parent workspace. Use it when the source lives outside a standalone thread's managed workspace; explorers still cannot write there. It also re-roots their workspace-bound web runtime, so omit it when the parent's capture evidence or Argos graph is central.",
           },
         },
         ["instruction", "tasks"],

@@ -200,6 +200,7 @@ const principalInstructions = (isChild: boolean, maxCoagents: number) =>
         `- At most ${maxCoagents} direct co-agent tasks may exist. Co-agents cannot create more co-agents.`,
         "- Give each co-agent a distinct scope, expected output, constraints, and stop condition. Avoid overlapping writes.",
         "- Swarm explorers are read-only and deliver compact signals; call swarm.collect before releasing or closing the batch.",
+        "- Swarm boundary: explorers read only the batch workspace (the parent workspace by default), fetch/search public web, and use Argos read tools. They cannot run shell commands, write, install, drive the browser, or change capture state. If the source lives outside the parent workspace, pass `workspace` to swarm.start with its absolute path; never assign paths outside that root. A workspace override also re-roots their workspace-bound web runtime, so keep the parent workspace when capture evidence or the Argos graph is central. Use a co-agent instead when the work needs commands, writes, exploitation, or a shared browser session.",
         "- Do not split one vertical line of work across co-agent tasks; use a native provider subagent for that vertical split when available.",
         "- The same Erebus evidence, anti-tunnel, Post-AI Blind-Spot, realism, dedupe, and safe-execution rules apply to the parent, every co-agent, and every native subagent.",
         "- Use blank by default. Use fork only when recent completed conversation is required; fork context is bounded and explicitly historical.",

@@ -68,6 +68,12 @@ export interface SwarmBatchState {
   readonly parentThreadId: ThreadId;
   readonly projectId: ProjectId | null;
   readonly instruction: string;
+  /**
+   * Absolute read-only root for the explorers. Null means the parent's
+   * workspace. It is used as the child thread's worktreePath so file reads are
+   * scoped to it, and it also scopes the child's workspace-bound MCP runtimes.
+   */
+  readonly workspace: string | null;
   readonly status: "active" | "closed";
   readonly tasks: ReadonlyArray<SwarmTaskState>;
   readonly agents: ReadonlyArray<SwarmAgentState>;

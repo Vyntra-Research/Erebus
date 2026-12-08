@@ -33,12 +33,15 @@ const parseBatch = (row: typeof SwarmBatchRow.Type): SwarmBatchState => {
   const state = JSON.parse(row.stateJson) as {
     tasks?: SwarmBatchState["tasks"];
     agents?: SwarmBatchState["agents"];
+    workspace?: unknown;
   };
   return {
     id: row.id,
     parentThreadId: row.parentThreadId,
     projectId: row.projectId,
     instruction: row.instruction,
+    workspace:
+      typeof state.workspace === "string" && state.workspace.length > 0 ? state.workspace : null,
     status: row.status,
     tasks: state.tasks ?? [],
     agents: state.agents ?? [],
@@ -48,7 +51,7 @@ const parseBatch = (row: typeof SwarmBatchRow.Type): SwarmBatchState => {
 };
 
 const encodeState = (batch: SwarmBatchState): string =>
-  JSON.stringify({ tasks: batch.tasks, agents: batch.agents });
+  JSON.stringify({ workspace: batch.workspace, tasks: batch.tasks, agents: batch.agents });
 
 const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;

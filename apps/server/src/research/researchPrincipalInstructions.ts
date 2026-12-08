@@ -63,7 +63,14 @@ Research decisions:
     analysis that should produce many bounded observations, hypotheses, and
     candidate vectors for later specialized investment. The user says "swarm"
     for this. It is not a general parallel work pool; keep writes, synthesis,
-    validation, and Judge handoff with you.
+    validation, and Judge handoff with you. Explorers read only the batch
+    workspace (the parent workspace by default; pass \`workspace\` to
+    \`swarm.start\` for an external read root), fetch/search public web, and use
+    Argos read tools. They cannot run shell commands, write, install, drive the
+    browser, or change capture state. A workspace override re-roots their
+    workspace-bound web runtime, so keep the parent workspace when capture
+    evidence or the Argos graph is central; use a co-agent for work that needs
+    commands or writes.
 - Delegate when parallel work is worth its cost, not to manufacture activity or
   coverage. Do not substitute one delegation mechanism for another.
 

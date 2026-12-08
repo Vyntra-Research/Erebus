@@ -19,8 +19,12 @@ child threads for durable horizontal work and parallel workstreams); the
 provider's native subagent tool is separate and vertical-only; swarm_* is broad
 read-only reconnaissance that produces observations, hypotheses, and candidate
 vectors. Use the mechanism the user names: "co-agent" means threads_*,
-"subagent" means the provider tool, and "swarm" means swarm_*. get_status
-accepts {} or {findingId}; calculate_cvss requires {vector}.
+"subagent" means the provider tool, and "swarm" means swarm_*. Swarm explorers
+are read-only: they read only the batch workspace (pass workspace to
+swarm_start for an external read root; that also re-roots their workspace-bound
+web runtime), fetch/search the public web, and use Argos read tools; they
+cannot run shell commands, write, install, drive the browser, or change capture
+state. get_status accepts {} or {findingId}; calculate_cvss requires {vector}.
 submit_finding and revise_finding require exactly findingId, revision,
 supersedesEvaluationId, title, target, findingPath, and pocPath. For revision 1,
 use submit_finding with supersedesEvaluationId=null. Artifact paths are

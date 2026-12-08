@@ -8,6 +8,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -150,6 +151,32 @@ const seedParent = (suffix: string) =>
     } as const;
   });
 
+const seedStandaloneParent = (suffix: string) =>
+  Effect.gen(function* () {
+    const parentThreadId = ThreadId.make(`swarm-standalone-parent-${suffix}`);
+    const engine = yield* OrchestrationEngineService;
+    yield* engine.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make(`create-swarm-standalone-parent-${suffix}`),
+      threadId: parentThreadId,
+      projectId: null,
+      title: "Swarm standalone parent",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      createdAt: now,
+    });
+    yield* awaitThread(parentThreadId);
+    return {
+      projectId: null,
+      parentThreadId,
+      threadId: parentThreadId,
+      cwd: process.cwd(),
+    } as const;
+  });
+
 layer("SwarmToolController", (it) => {
   it.effect("launches read-only explorers, assigns tasks atomically, and collects deliveries", () =>
     Effect.gen(function* () {
@@ -256,6 +283,42 @@ layer("SwarmToolController", (it) => {
         agentId: secondAgent.agentId,
       });
       assert.isTrue(released.success);
+    }),
+  );
+
+  it.effect("roots a standalone swarm in an explicit read workspace", () =>
+    Effect.gen(function* () {
+      const context = yield* seedStandaloneParent("workspace");
+      const controller = yield* SwarmToolController;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const workspace = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "swarm-read-workspace-",
+      });
+
+      const started = yield* call(controller, context, "start", {
+        instruction: "Read the assigned local source.",
+        tasks: [{ title: "Local source", description: "Read one file inside the workspace." }],
+        size: 1,
+        workspace,
+      });
+      assert.isTrue(started.success);
+      const batch = parseResponse(started).batch as {
+        readonly batchId: string;
+        readonly workspace: string | null;
+        readonly agents: ReadonlyArray<{ readonly agentId: string }>;
+      };
+      assert.strictEqual(batch.workspace, workspace);
+      assert(batch.agents[0]);
+      const child = yield* awaitThread(ThreadId.make(batch.agents[0].agentId));
+      assert.strictEqual(child.worktreePath, workspace);
+
+      const rejected = yield* call(controller, context, "start", {
+        instruction: "Read the assigned local source.",
+        tasks: [{ title: "Local source", description: "Read one file inside the workspace." }],
+        size: 1,
+        workspace: "relative/source",
+      });
+      assert.isFalse(rejected.success);
     }),
   );
 

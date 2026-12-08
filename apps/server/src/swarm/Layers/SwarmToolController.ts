@@ -10,8 +10,10 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as CodexSchema from "effect-codex-app-server/schema";
 
@@ -83,6 +85,7 @@ const startInput = Schema.Struct({
   size: Schema.optional(
     Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(50)),
   ),
+  workspace: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096))),
 });
 const statusInput = Schema.Struct({ batchId: Schema.optional(Schema.String) });
 const collectInput = Schema.Struct({
@@ -148,12 +151,14 @@ const childAssignmentPrompt = (input: {
   readonly agentName: string;
   readonly instruction: string;
   readonly task: SwarmTaskState;
+  readonly workspace: string | null;
 }) =>
   [
     "<erebus_swarm_assignment>",
     `Batch: ${input.batchId}`,
     `Explorer: ${input.agentName}`,
     "You are a read-only swarm explorer. Work only on the assigned task below and return a bounded, evidence-backed result.",
+    `Your read scope is ${input.workspace ?? "the parent workspace"}. Reads outside it are denied. Do not substitute public sources for local-only evidence; if the assigned task needs a path outside the read scope, deliver blocked with the exact denied path.`,
     "You may read files, search, inspect, make authorized read-only HTTP requests through the available fetch/search tools, and query Argos read-only. Use only Argos read tools (status, search, get, list, inspect, map, chains); never call argos_init, vocabulary_add, create, update, remove, merge, link add/remove/review, export, or sync. You must not create, modify, or delete any file, process, configuration, Argos node or relation, account state, or external system. Do not install, write, patch, or run mutating shell commands.",
     "Do not spawn Erebus co-agents or swarms. Do not submit findings to the Judge. Do not take ownership of synthesis or user communication.",
     "Before you end your turn you MUST call the swarm deliver tool (swarm.deliver, or swarm_deliver on the MCP fallback) with status completed, failed, or blocked. A turn that ends without a delivery is flagged to the coordinator. Include the exact evidence, killed paths, unresolved questions, and artifact paths in the delivery.",
@@ -223,6 +228,8 @@ const make = Effect.gen(function* () {
   const engine = yield* OrchestrationEngineService;
   const projections = yield* ProjectionSnapshotQuery;
   const serverSettings = yield* ServerSettingsService;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
 
   const getThreadShell = Effect.fn("SwarmToolController.getThreadShell")(function* (
     threadId: ThreadId,
@@ -313,6 +320,7 @@ const make = Effect.gen(function* () {
     readonly agent: SwarmAgentState;
     readonly modelSelection: ModelSelection;
     readonly task: SwarmTaskState | null;
+    readonly workspace: string | null;
   }) {
     const createdAt = yield* nowIso;
     const title = `Swarm · ${input.agent.name}`;
@@ -326,7 +334,7 @@ const make = Effect.gen(function* () {
       runtimeMode: readOnlyRuntimeMode,
       interactionMode: input.parent.interactionMode,
       branch: input.parent.branch,
-      worktreePath: input.parent.worktreePath,
+      worktreePath: input.workspace ?? input.parent.worktreePath,
       createdAt,
     });
     const link: CoagentThreadLink = {
@@ -352,6 +360,7 @@ const make = Effect.gen(function* () {
         agentName: input.agent.name,
         instruction: input.instruction,
         task: input.task,
+        workspace: input.workspace,
       }),
       titleSeed: input.task.title,
     });
@@ -476,6 +485,7 @@ const make = Effect.gen(function* () {
           agentName: assignment.agent.name,
           instruction: mutation.batch.instruction,
           task: assignment.task,
+          workspace: mutation.batch.workspace,
         }),
         titleSeed: assignment.task.title,
       });
@@ -569,6 +579,7 @@ const make = Effect.gen(function* () {
       batch.instruction.length <= 1_000
         ? batch.instruction
         : `${batch.instruction.slice(0, 1_000)}…`,
+    workspace: batch.workspace,
     status: batch.status,
     createdAt: batch.createdAt,
     updatedAt: batch.updatedAt,
@@ -610,6 +621,18 @@ const make = Effect.gen(function* () {
     const input = yield* Schema.decodeUnknownEffect(startInput)(params.arguments);
     const parent = yield* parentContext(context);
     if (!parent) return failure("Only a principal task can launch a swarm.");
+    const requestedWorkspace = input.workspace?.trim();
+    let workspace: string | null = null;
+    if (requestedWorkspace !== undefined) {
+      if (!path.isAbsolute(requestedWorkspace)) {
+        return failure("Swarm workspace must be an absolute path.");
+      }
+      workspace = path.resolve(requestedWorkspace);
+      const info = yield* fileSystem.stat(workspace).pipe(Effect.option);
+      if (Option.isNone(info) || info.value.type !== "Directory") {
+        return failure("Swarm workspace must be an existing directory.");
+      }
+    }
     const settings = yield* getSettings();
     const maxBatch = settings.swarmDefaults.maxBatchSize;
     const requested = input.size ?? settings.swarmDefaults.defaultBatchSize;
@@ -652,6 +675,7 @@ const make = Effect.gen(function* () {
         parentThreadId: parent.id,
         projectId: parent.projectId,
         instruction: input.instruction.trim(),
+        workspace,
         status: "active",
         tasks: taskStates,
         agents,
@@ -678,6 +702,7 @@ const make = Effect.gen(function* () {
           agent,
           modelSelection: selection,
           task: assignment?.task ?? null,
+          workspace,
         }),
       );
       if (result._tag === "Failure") {
@@ -944,6 +969,7 @@ const make = Effect.gen(function* () {
         agent: assignment.agent,
         modelSelection: selection,
         task: assignment.task,
+        workspace: batch.workspace,
       });
     }
     const updated = yield* store.get(batch.id);
