@@ -10,7 +10,7 @@
 
 ### Changed
 
-- The Web capture selector hides ended captures by default and adds an "Ended" toggle. An "End idle" action ends open captures that no longer have a running proxy without deleting their stored evidence, and "Delete ended" removes every ended capture after one confirmation. Extension control sessions are labeled separately from armed captures.
+- The Web capture selector hides ended captures by default and adds an "Ended" toggle. An "End idle" action ends open captures that no longer have a running proxy without deleting their stored evidence, and "Delete ended" removes every ended capture after one confirmation. Extension control sessions are labeled separately from armed captures. Reload the unpacked Erebus browser extension after updating so it uses the control-only pairing.
 
 ## 2.0.0-beta.58 - 2026-12-08
 
