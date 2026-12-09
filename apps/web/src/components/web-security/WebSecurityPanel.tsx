@@ -1174,6 +1174,40 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
     }
   };
 
+  const deleteEndedCaptures = async () => {
+    if (endedSessions.length === 0) return;
+    if (
+      !window.confirm(
+        `Delete ${endedSessions.length} ended capture${endedSessions.length === 1 ? "" : "s"} and all stored evidence? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      for (const session of endedSessions) {
+        const result = await deleteSession({ environmentId, input: { id: session.id } });
+        if (result._tag === "Failure") throw new Error(commandError(result));
+      }
+      setSelectedSessionId(null);
+      setPairing(null);
+      setSelectedExchange(null);
+      setSelectedTrafficId(null);
+      setSelectedWebSocket(null);
+      setSelectedWebSocketId(null);
+      await refresh();
+      await refreshEvidence();
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: "Could not delete ended captures",
+        description: error instanceof Error ? error.message : "The operation failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const selectTraffic = async (item: WebRuntimeTrafficSummary) => {
     selectedTrafficRequestRef.current = item.id;
     setSelectedTrafficId(item.id);
@@ -1546,6 +1580,7 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
   const idleOpenSessions = sessions.filter(
     (session) => session.endedAt === null && session.proxyState !== "running",
   );
+  const endedSessions = sessions.filter((session) => session.endedAt !== null);
   const statusTone =
     status.status === "healthy"
       ? "success"
@@ -1799,6 +1834,18 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
               onClick={() => void endIdleCaptures()}
             >
               End idle ({idleOpenSessions.length})
+            </Button>
+          ) : null}
+          {endedSessions.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 whitespace-nowrap text-destructive-foreground"
+              disabled={busy}
+              onClick={() => void deleteEndedCaptures()}
+            >
+              Delete ended ({endedSessions.length})
             </Button>
           ) : null}
           {activeSession?.endedAt === null ? (

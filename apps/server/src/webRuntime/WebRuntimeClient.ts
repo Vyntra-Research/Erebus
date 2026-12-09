@@ -97,6 +97,7 @@ interface WorkspaceRuntime {
   readonly workspaceRoot: string;
   readonly dataDir: string;
   readonly state: Ref.Ref<ClientState>;
+  readonly stopped: Ref.Ref<boolean>;
 }
 
 export class WebRuntimeSpawnFailed extends Schema.TaggedErrorClass<WebRuntimeSpawnFailed>()(
@@ -180,6 +181,8 @@ export class WebRuntimeClient extends Context.Service<
     ) => Effect.Effect<string, WebRuntimeUnavailable | WebRuntimeRequestFailed>;
     /** Workspaces whose runtime has been initialized in this desktop process. */
     readonly workspaces?: Effect.Effect<ReadonlyArray<string>>;
+    /** Stop the workspace runtime before its directory is removed. */
+    readonly shutdownWorkspace?: (workspaceRoot: string) => Effect.Effect<void>;
   }
 >()("erebus/webRuntime/WebRuntimeClient") {}
 
@@ -542,9 +545,9 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
   const supervise = (runtime: WorkspaceRuntime) =>
     Effect.gen(function* () {
       let failures: ReadonlyArray<number> = [];
-      while (true) {
+      while (!(yield* Ref.get(runtime.stopped))) {
         const result = yield* Effect.result(runAttempt(runtime));
-        if (Result.isSuccess(result)) return;
+        if (Result.isSuccess(result) || (yield* Ref.get(runtime.stopped))) return;
         const now = yield* Clock.currentTimeMillis;
         const restart = nextRestart(failures, now);
         failures = restart.failures;
@@ -563,6 +566,7 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
         });
         if (exhausted) failures = [];
         yield* Effect.sleep(Duration.millis(exhausted ? FAILURE_WINDOW_MS : restart.delayMs));
+        if (yield* Ref.get(runtime.stopped)) return;
         yield* Ref.update(
           runtime.state,
           (current): ClientState => ({
@@ -592,6 +596,7 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
           workspaceRoot: resolvedRoot,
           dataDir,
           state,
+          stopped: yield* Ref.make(false),
         };
         if (baseState.status !== "disabled") {
           yield* Effect.forkIn(supervise(created), serviceScope);
@@ -722,6 +727,35 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
   const activeWorkspaceRoot: WebRuntimeClient["Service"]["activeWorkspaceRoot"] =
     activeRuntime.pipe(Effect.map((runtime) => runtime.workspaceRoot));
 
+  const shutdownWorkspace: NonNullable<WebRuntimeClient["Service"]["shutdownWorkspace"]> = (
+    workspaceRoot,
+  ) =>
+    Effect.gen(function* () {
+      const resolvedRoot = path.resolve(workspaceRoot);
+      const normalizedRoot = normalizeWorkspaceRoot(resolvedRoot, platform);
+      const runtime = yield* SynchronizedRef.modify(runtimes, (current) => {
+        const existing = current.get(normalizedRoot);
+        if (!existing) return [undefined, current] as const;
+        const next = new Map(current);
+        next.delete(normalizedRoot);
+        return [existing, next] as const;
+      });
+      if (!runtime) return;
+      yield* Ref.set(runtime.stopped, true);
+      const current = yield* Ref.get(runtime.state);
+      if (Option.isSome(current.connection)) {
+        yield* requestResponse(httpClient, current.connection.value, "/v1/shutdown", {
+          method: "POST",
+          timeoutMs: SHUTDOWN_REQUEST_TIMEOUT_MS,
+        }).pipe(Effect.ignore);
+      }
+      yield* Ref.update(activeWorkspace, (currentRoot) =>
+        Option.isSome(currentRoot) && currentRoot.value === normalizedRoot
+          ? Option.none()
+          : currentRoot,
+      );
+    });
+
   return WebRuntimeClient.of({
     health,
     connection,
@@ -732,6 +766,7 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
     requestJsonForWorkspace,
     requestTextForWorkspace,
     workspaces,
+    shutdownWorkspace,
   });
 });
 

@@ -21,6 +21,7 @@ import { ServerConfig } from "../../config.ts";
 import * as StorageMaintenance from "../../diagnostics/StorageMaintenance.ts";
 import { ProviderService } from "../../provider/Services/ProviderService.ts";
 import * as TerminalManager from "../../terminal/Manager.ts";
+import { WebRuntimeClient } from "../../webRuntime/WebRuntimeClient.ts";
 import { OrchestrationEngineService } from "../Services/OrchestrationEngine.ts";
 import {
   ThreadDeletionReactor,
@@ -196,7 +197,21 @@ const make = Effect.gen(function* () {
 
   const deleteManagedStandaloneWorkspaceSafely = (threadId: ThreadId, message: string) =>
     logCleanupCauseUnlessInterrupted({
-      effect: deleteManagedStandaloneWorkspace(threadId),
+      effect: Effect.gen(function* () {
+        // The web runtime keeps the capture database open. Stop it before the
+        // workspace directory is removed; Windows will not delete files that
+        // the daemon still has open.
+        const runtime = yield* Effect.serviceOption(WebRuntimeClient);
+        if (Option.isSome(runtime) && runtime.value.shutdownWorkspace !== undefined) {
+          const workspaceRoot = NodePath.join(
+            serverConfig.stateDir,
+            "standalone-workspaces",
+            threadId,
+          );
+          yield* runtime.value.shutdownWorkspace(workspaceRoot).pipe(Effect.ignore);
+        }
+        yield* deleteManagedStandaloneWorkspace(threadId);
+      }),
       message,
       threadId,
     });

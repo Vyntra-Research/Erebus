@@ -5,10 +5,11 @@
 ### Fixed
 
 - The Obsidian map export now excludes explicit out-of-scope nodes and drops every edge that points at them. Unknown nodes are still exported and marked not in scope.
+- Deleting a standalone thread now stops that workspace's capture runtime before removing the managed workspace, so its capture database is deleted instead of staying locked by the daemon.
 
 ### Changed
 
-- The Web capture selector hides ended captures by default and adds an "Ended" toggle. An "End idle" action ends open captures that no longer have a running proxy without deleting their stored evidence.
+- The Web capture selector hides ended captures by default and adds an "Ended" toggle. An "End idle" action ends open captures that no longer have a running proxy without deleting their stored evidence, and "Delete ended" removes every ended capture after one confirmation.
 
 ## 2.0.0-beta.58 - 2026-12-08
 
