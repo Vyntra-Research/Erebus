@@ -913,7 +913,9 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
   }, [selectedSessionId]);
 
   const activeSession = sessions.find((session) => session.id === selectedSessionId) ?? null;
-  const activeCaptureSessions = sessions.filter((session) => session.endedAt === null);
+  const activeCaptureSessions = sessions.filter(
+    (session) => session.endedAt === null && !isControlSession(session),
+  );
   const selectedGraphNode = graphNodes.find((node) => node.id === selectedGraphNodeId) ?? null;
   const profileCaptureState =
     profileId === null
