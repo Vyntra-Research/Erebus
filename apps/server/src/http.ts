@@ -86,6 +86,7 @@ const CaptureSession = Schema.Struct({
       upstreamTlsMode: Schema.String,
     }),
   ),
+  capture: Schema.optional(Schema.Boolean),
 });
 const CaptureSessions = Schema.Array(CaptureSession);
 const PairingToken = Schema.Struct({ token: Schema.String });
@@ -227,13 +228,16 @@ export const browserExtensionBootstrapRouteLayer = HttpRouter.add(
         const sessions = yield* webRuntime
           .requestJsonForWorkspace(workspaceRoot, "/v1/sessions")
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(CaptureSessions)));
-        let session = sessions.find(
+        const open = sessions.filter(
           (candidate) => candidate.source === source && candidate.endedAt === null,
         );
+        // Prefer the explicitly armed capture session. Fall back to the
+        // long-lived control session, which powers browser automation without
+        // recording traffic. Discovery never creates a capturing session.
+        let session = open.find((candidate) => candidate.capture !== false) ?? open.at(0) ?? null;
         if (!session) {
-          const proxy = input.value.browser === "firefox";
           session = yield* webRuntime
-            .requestJsonForWorkspace(workspaceRoot, `/v1/sessions?proxy=${String(proxy)}`, {
+            .requestJsonForWorkspace(workspaceRoot, "/v1/sessions?proxy=false&capture=false", {
               method: "POST",
               body: {
                 label: `${input.value.browser === "firefox" ? "Firefox" : "Chromium"} extension`,
@@ -242,6 +246,7 @@ export const browserExtensionBootstrapRouteLayer = HttpRouter.add(
             })
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(CaptureSession)));
         }
+        const capture = session.capture !== false;
         const connection = yield* webRuntime.connectionForWorkspace(workspaceRoot);
         const known = knownTargets.some(
           (target) => target.serverUrl === connection.baseUrl && target.sessionId === session.id,
@@ -250,6 +255,7 @@ export const browserExtensionBootstrapRouteLayer = HttpRouter.add(
           return {
             serverUrl: connection.baseUrl,
             sessionId: session.id,
+            capture,
             unchanged: true,
           };
         }
@@ -269,6 +275,7 @@ export const browserExtensionBootstrapRouteLayer = HttpRouter.add(
           serverUrl: connection.baseUrl,
           sessionId: session.id,
           token: pairing.token,
+          capture,
           ...(session.proxy ? { proxyUrl: session.proxy.url } : {}),
           ...(caPem ? { caPem } : {}),
         };

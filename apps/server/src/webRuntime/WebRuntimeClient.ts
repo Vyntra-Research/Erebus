@@ -5,6 +5,7 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Encoding from "effect/Encoding";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -98,6 +99,7 @@ interface WorkspaceRuntime {
   readonly dataDir: string;
   readonly state: Ref.Ref<ClientState>;
   readonly stopped: Ref.Ref<boolean>;
+  readonly supervisor: Ref.Ref<Fiber.Fiber<void, never> | null>;
 }
 
 export class WebRuntimeSpawnFailed extends Schema.TaggedErrorClass<WebRuntimeSpawnFailed>()(
@@ -597,9 +599,11 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
           dataDir,
           state,
           stopped: yield* Ref.make(false),
+          supervisor: yield* Ref.make<Fiber.Fiber<void, never> | null>(null),
         };
         if (baseState.status !== "disabled") {
-          yield* Effect.forkIn(supervise(created), serviceScope);
+          const supervisor = yield* Effect.forkIn(supervise(created), serviceScope);
+          yield* Ref.set(created.supervisor, supervisor);
         }
         const next = new Map(current);
         next.set(normalizedRoot, created);
@@ -742,12 +746,20 @@ export const make = Effect.fn("webRuntime.webRuntimeClient.make")(function* () {
       });
       if (!runtime) return;
       yield* Ref.set(runtime.stopped, true);
-      const current = yield* Ref.get(runtime.state);
-      if (Option.isSome(current.connection)) {
-        yield* requestResponse(httpClient, current.connection.value, "/v1/shutdown", {
-          method: "POST",
-          timeoutMs: SHUTDOWN_REQUEST_TIMEOUT_MS,
-        }).pipe(Effect.ignore);
+      // Interrupting the supervisor runs the runAttempt finalizer, which asks
+      // the daemon to shut down and waits for the child process to exit before
+      // the caller removes the workspace directory.
+      const supervisor = yield* Ref.get(runtime.supervisor);
+      if (supervisor !== null) {
+        yield* Fiber.interrupt(supervisor);
+      } else {
+        const current = yield* Ref.get(runtime.state);
+        if (Option.isSome(current.connection)) {
+          yield* requestResponse(httpClient, current.connection.value, "/v1/shutdown", {
+            method: "POST",
+            timeoutMs: SHUTDOWN_REQUEST_TIMEOUT_MS,
+          }).pipe(Effect.ignore);
+        }
       }
       yield* Ref.update(activeWorkspace, (currentRoot) =>
         Option.isSome(currentRoot) && currentRoot.value === normalizedRoot

@@ -72,6 +72,8 @@ export const WebRuntimeCaptureSession = Schema.Struct({
   upstreamTlsMode: WebRuntimeUpstreamTlsMode,
   proxy: Schema.NullOr(WebRuntimeProxy),
   proxyState: Schema.optionalKey(Schema.Literals(["running", "stopped"])),
+  /** False for browser-control sessions that record nothing until capture starts. */
+  capture: Schema.optionalKey(Schema.Boolean),
 });
 export type WebRuntimeCaptureSession = typeof WebRuntimeCaptureSession.Type;
 
@@ -90,6 +92,7 @@ export const WebRuntimeExtensionPairing = Schema.Struct({
   token: TrimmedNonEmptyString,
   proxyUrl: Schema.optionalKey(TrimmedNonEmptyString),
   caPem: Schema.optionalKey(TrimmedNonEmptyString),
+  capture: Schema.optionalKey(Schema.Boolean),
 });
 export type WebRuntimeExtensionPairing = typeof WebRuntimeExtensionPairing.Type;
 

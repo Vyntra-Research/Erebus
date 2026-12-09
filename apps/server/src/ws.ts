@@ -1791,6 +1791,7 @@ const makeWsRpcLayer = (
                 serverUrl: connection.baseUrl,
                 sessionId: input.sessionId,
                 token: pairing.token,
+                capture: session?.capture !== false,
                 ...(session?.proxy ? { proxyUrl: session.proxy.url } : {}),
                 ...(caPem ? { caPem } : {}),
               };

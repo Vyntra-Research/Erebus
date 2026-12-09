@@ -7,6 +7,7 @@ import {
   WebRuntimeCaptureGap,
   WebRuntimeCaptureSession,
   WebRuntimeExchangeDetail,
+  WebRuntimeExtensionAutomationClient,
   WebRuntimeExtensionPairingToken,
   WebRuntimeGraphNeighborhood,
   WebRuntimeGraphPage,
@@ -135,6 +136,15 @@ const combinedFailure = (operation: string, primary: unknown, rollback: unknown)
     message: `${errorMessage(primary)} Rollback also failed: ${errorMessage(rollback)}`,
   });
 
+const isExtensionSession = (session: WebRuntimeCaptureSession): boolean =>
+  session.source.startsWith("extension:");
+
+const isCapturingSession = (session: WebRuntimeCaptureSession): boolean =>
+  session.capture !== false;
+
+const extensionIsCapturing = (session: WebRuntimeCaptureSession): boolean =>
+  isExtensionSession(session) && isCapturingSession(session);
+
 const captureMatchesState = (
   session: WebRuntimeCaptureSession,
   state: "all" | "open" | "active" | "paused" | "ended" | undefined,
@@ -146,9 +156,9 @@ const captureMatchesState = (
     case "open":
       return session.endedAt === null;
     case "active":
-      return session.endedAt === null && session.proxy !== null;
+      return session.endedAt === null && (session.proxy !== null || extensionIsCapturing(session));
     case "paused":
-      return session.endedAt === null && session.proxy === null;
+      return session.endedAt === null && session.proxy === null && !extensionIsCapturing(session);
     case "ended":
       return session.endedAt !== null;
   }
@@ -339,6 +349,63 @@ const handlers = {
           message: "End the capture session before deleting it.",
         });
       }
+      if ((input.action === "resume" || input.action === "pause") && isExtensionSession(current)) {
+        // Chromium extension traffic is captured by the debugger, not by the
+        // proxy. Arming the session is what makes the extension start and stop
+        // recording; browser automation keeps working while it is unarmed.
+        // Firefox routes controlled tabs through the proxy, so arming it also
+        // needs the proxy running.
+        const clients = yield* requestJson(
+          "inspect extension client",
+          Schema.Array(WebRuntimeExtensionAutomationClient),
+          "/v1/extension/clients",
+        ).pipe(Effect.orElseSucceed((): ReadonlyArray<WebRuntimeExtensionAutomationClient> => []));
+        const firefox = clients.some(
+          (client) => client.sessionId === current.id && client.browser === "firefox",
+        );
+        if (input.action === "resume") {
+          const started =
+            firefox && current.proxy === null
+              ? yield* startProxyWithCa(
+                  input.id,
+                  "resume extension capture proxy",
+                  input.upstreamTls,
+                )
+              : null;
+          const armed = yield* requestJson(
+            "arm extension capture",
+            WebRuntimeCaptureSession,
+            `${sessionPath}/capture`,
+            { method: "POST", body: { capture: true } },
+          ).pipe(
+            Effect.tapError(() =>
+              started === null
+                ? Effect.void
+                : requestJson(
+                    "rollback extension capture proxy",
+                    WebRuntimeCaptureSession,
+                    `${sessionPath}/proxy/stop`,
+                    { method: "POST" },
+                  ).pipe(Effect.ignore),
+            ),
+          );
+          return armed;
+        }
+        if (current.proxy !== null) {
+          yield* requestJson(
+            "pause extension capture proxy",
+            WebRuntimeCaptureSession,
+            `${sessionPath}/proxy/stop`,
+            { method: "POST" },
+          );
+        }
+        return yield* requestJson(
+          "disarm extension capture",
+          WebRuntimeCaptureSession,
+          `${sessionPath}/capture`,
+          { method: "POST", body: { capture: false } },
+        );
+      }
       switch (input.action) {
         case "resume": {
           const capture = yield* startProxyWithCa(
@@ -451,6 +518,11 @@ const handlers = {
             "The capture runtime is remote and its loopback endpoint has no tunnel to this device.",
         });
       }
+      const session = yield* requestJson(
+        "read web capture session",
+        WebRuntimeCaptureSession,
+        `/v1/sessions/${encodeURIComponent(input.sessionId)}`,
+      );
       const pairing = yield* requestJson(
         "create web extension pairing",
         WebRuntimeExtensionPairingToken,
@@ -468,6 +540,7 @@ const handlers = {
         serverUrl: connection.baseUrl,
         sessionId: input.sessionId,
         token: pairing.token,
+        capture: isCapturingSession(session),
       };
     }),
   web_capture_gaps: (input) =>

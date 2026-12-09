@@ -143,6 +143,45 @@ const makeRuntime = (calls: Array<RuntimeCall>) => {
         };
         if (path === "/v1/sessions" && request === undefined) return [captureSession];
         if (path === "/v1/sessions/session%2F1" && request === undefined) return captureSession;
+        if (path === "/v1/sessions/extension%2F1" && request === undefined) {
+          return {
+            id: "extension/1",
+            label: "Chromium extension control",
+            source: "extension:test",
+            startedAt: "2026-11-20T12:00:00.000Z",
+            endedAt: null,
+            scopeProfileId: "scope/1",
+            upstreamTlsMode: "verify",
+            proxy: null,
+            capture: false,
+          };
+        }
+        if (path === "/v1/sessions/extension%2F1/capture" && request?.method === "POST") {
+          return {
+            id: "extension/1",
+            label: "Chromium extension control",
+            source: "extension:test",
+            startedAt: "2026-11-20T12:00:00.000Z",
+            endedAt: null,
+            scopeProfileId: "scope/1",
+            upstreamTlsMode: "verify",
+            proxy: null,
+            capture: (request.body as { capture?: boolean } | undefined)?.capture === true,
+          };
+        }
+        if (path === "/v1/extension/clients") {
+          return [
+            {
+              sessionId: "extension/1",
+              producerId: "install-1",
+              browser: "chromium",
+              version: "1.0.0",
+              lastSeenMs: 1,
+              connected: true,
+              tabs: [],
+            },
+          ];
+        }
         if (path.startsWith("/v1/sessions?")) return captureSession;
         if (path.endsWith("/pairing") && request?.method === "POST") {
           return { token: "extension-pairing-token" };
@@ -547,6 +586,7 @@ it.effect("controls capture sessions, scope profiles, and annotations", () => {
       serverUrl: "http://127.0.0.1:4555",
       sessionId: "session/1",
       token: "extension-pairing-token",
+      capture: true,
     });
 
     for (const action of ["resume", "pause", "end", "delete"] as const) {
@@ -615,6 +655,7 @@ it.effect("controls capture sessions, scope profiles, and annotations", () => {
         },
       },
       { path: "/v1/proxy/ca" },
+      { path: "/v1/sessions/session%2F1" },
       {
         path: "/v1/sessions/session%2F1/pairing",
         request: { method: "POST" },
@@ -670,6 +711,38 @@ it.effect("controls capture sessions, scope profiles, and annotations", () => {
     ]);
     expect(previewCalls).toContainEqual({ operation: "webRuntimeReachability", input: {} });
   }).pipe(Effect.provide(makeTestLayer(makeRuntime(calls), successfulPreviewBroker(previewCalls))));
+});
+
+it.effect("arms extension capture without starting a proxy", () => {
+  const calls: Array<RuntimeCall> = [];
+  return Effect.gen(function* () {
+    const resumed = yield* callTool("web_capture_control", {
+      id: "extension/1",
+      action: "resume",
+    });
+    expect(resumed.isError).toBe(false);
+    expect(resumed.structuredContent).toMatchObject({ id: "extension/1", capture: true });
+
+    const paused = yield* callTool("web_capture_control", {
+      id: "extension/1",
+      action: "pause",
+    });
+    expect(paused.isError).toBe(false);
+    expect(paused.structuredContent).toMatchObject({ id: "extension/1", capture: false });
+
+    expect(calls).toContainEqual({ path: "/v1/extension/clients" });
+    expect(calls).toContainEqual({
+      path: "/v1/sessions/extension%2F1/capture",
+      request: { method: "POST", body: { capture: true } },
+    });
+    expect(calls).toContainEqual({
+      path: "/v1/sessions/extension%2F1/capture",
+      request: { method: "POST", body: { capture: false } },
+    });
+    expect(
+      calls.some((call) => call.path.endsWith("/proxy/start") || call.path.endsWith("/proxy/stop")),
+    ).toBe(false);
+  }).pipe(Effect.provide(makeTestLayer(makeRuntime(calls))));
 });
 
 it.effect("distinguishes live, paused, open, and ended capture sessions", () => {

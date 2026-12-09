@@ -115,6 +115,18 @@ function showOperationFailure(title: string, result: { readonly cause: unknown }
   toastManager.add({ type: "error", title, description: commandError(result) });
 }
 
+function isExtensionSession(session: WebRuntimeCaptureSession): boolean {
+  return session.source.startsWith("extension:");
+}
+
+function isControlSession(session: WebRuntimeCaptureSession): boolean {
+  return isExtensionSession(session) && session.capture === false;
+}
+
+function isArmedExtensionSession(session: WebRuntimeCaptureSession): boolean {
+  return session.endedAt === null && isExtensionSession(session) && session.capture !== false;
+}
+
 function formatBytes(bytes: number): string {
   if (bytes < 1_024) return `${bytes} B`;
   if (bytes < 1_048_576) return `${(bytes / 1_024).toFixed(bytes < 10_240 ? 1 : 0)} KB`;
@@ -666,6 +678,9 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
       setSelectedSessionId((current) => {
         if (current && nextSessions.value.some((session) => session.id === current)) return current;
         return (
+          nextSessions.value.find(
+            (session) => session.endedAt === null && !isControlSession(session),
+          )?.id ??
           nextSessions.value.find((session) => session.endedAt === null)?.id ??
           nextSessions.value[0]?.id ??
           null
@@ -1578,7 +1593,11 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
     )
     .toSorted((left, right) => right.startedAt.localeCompare(left.startedAt));
   const idleOpenSessions = sessions.filter(
-    (session) => session.endedAt === null && session.proxyState !== "running",
+    (session) =>
+      session.endedAt === null &&
+      !isControlSession(session) &&
+      !isArmedExtensionSession(session) &&
+      session.proxyState !== "running",
   );
   const endedSessions = sessions.filter((session) => session.endedAt !== null);
   const statusTone =
@@ -1811,8 +1830,9 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
             <option value="">All sessions</option>
             {sessionOptions.map((session) => (
               <option key={session.id} value={session.id}>
-                {session.endedAt === null ? "● " : ""}
+                {session.endedAt === null ? (isControlSession(session) ? "○ " : "● ") : ""}
                 {session.label} · {shortTime(session.startedAt)}
+                {isControlSession(session) ? " · control" : ""}
               </option>
             ))}
           </select>

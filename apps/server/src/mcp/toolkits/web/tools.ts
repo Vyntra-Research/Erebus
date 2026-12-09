@@ -43,7 +43,7 @@ export const WebCaptureListInput = Schema.Struct({
   state: optional(
     Schema.Literals(["all", "open", "active", "paused", "ended"]).annotate({
       description:
-        "Capture state filter. active means an open session with a live proxy; paused means an open session without a proxy; open includes both. Defaults to all sessions.",
+        "Capture state filter. active means an open session with a live proxy or an armed extension capture; paused means an open session without either; open includes both. Defaults to all sessions.",
     }),
   ),
   source: optional(text("Exact capture source filter.")),
@@ -83,7 +83,7 @@ export const WebCaptureStartInput = Schema.Struct({
   label: nonEmptyText("Human-readable label for the new capture session."),
   source: optional(
     nonEmptyText(
-      "Capture source label for extension or imported traffic. It cannot be combined with browserProfile.",
+      "Capture source label for imported traffic. It cannot be combined with browserProfile. Extension traffic uses the auto-paired control session and web_capture_control instead.",
     ),
   ),
   browserProfile: optional(WebBrowserProfileSelector),
@@ -342,7 +342,7 @@ const readonlyTool = <T extends Tool.Any>(tool: T): T =>
 export const WebCaptureListTool = readonlyTool(
   Tool.make("web_capture_list", {
     description:
-      "List web capture sessions with their source, scope profile, lifecycle state, and live proxy endpoint. An open session with proxy=null is paused, not actively proxying traffic; resume it before browser capture.",
+      "List web capture sessions with their source, scope profile, lifecycle state, live proxy endpoint, and capture flag. capture=false marks a browser-control session that records nothing until resumed with web_capture_control. For extension sessions, resume and pause arm or disarm debugger capture; Chromium keeps browser control working while unarmed.",
     parameters: WebCaptureListInput,
     success: Schema.Struct({ sessions: Schema.Array(WebRuntimeCaptureSession) }),
     failure: WebRuntimeRpcError,
@@ -352,7 +352,7 @@ export const WebCaptureListTool = readonlyTool(
 
 export const WebCaptureStartTool = Tool.make("web_capture_start", {
   description:
-    "Create a web capture session. Pass browserProfile with an id or unique name to select that isolated internal browser profile and bind its HTTP and HTTPS interception proxy atomically. source and browserProfile are mutually exclusive. upstreamTls requires proxy=true. Omit browserProfile for extension or imported traffic.",
+    "Create a web capture session. Pass browserProfile with an id or unique name to select that isolated internal browser profile and bind its HTTP and HTTPS interception proxy atomically. source and browserProfile are mutually exclusive. upstreamTls requires proxy=true. The browser extension already has an auto-paired control session; arm it with web_capture_control resume instead of creating another session. Omit browserProfile for imported traffic.",
   parameters: WebCaptureStartInput,
   success: WebRuntimeCaptureSessionWithCa,
   failure: WebCaptureFailure,
@@ -366,7 +366,7 @@ export const WebCaptureStartTool = Tool.make("web_capture_start", {
 
 export const WebCaptureControlTool = Tool.make("web_capture_control", {
   description:
-    "Resume or pause a capture proxy, end a capture while retaining evidence, or delete a capture session and its stored evidence. Browser-profile captures update that profile's proxy in the same operation.",
+    "Resume or pause a capture proxy, end a capture while retaining evidence, or delete a capture session and its stored evidence. Browser-profile captures update that profile's proxy in the same operation. For extension sessions, resume starts recording (and starts the proxy on Firefox) and pause stops recording while keeping browser control available.",
   parameters: WebCaptureControlInput,
   success: WebCaptureControlResult,
   failure: WebCaptureFailure,
@@ -380,7 +380,7 @@ export const WebCaptureControlTool = Tool.make("web_capture_control", {
 
 export const WebExtensionPairTool = Tool.make("web_extension_pair", {
   description:
-    "Create a session-bound extension pairing record for one active capture session. Returns only the local runtime URL, session id, and extension token.",
+    "Create a session-bound extension pairing record for one active capture session. Returns the local runtime URL, session id, extension token, and whether the session is armed to capture.",
   parameters: WebExtensionPairInput,
   success: WebRuntimeExtensionPairing,
   failure: WebRuntimeRpcError,
