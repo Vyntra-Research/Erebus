@@ -474,10 +474,14 @@ export const exportObsidianVault = (input: {
           ),
         );
 
-    const graphPath = (kind: string, text?: string, inScopeOnly = false): string => {
+    const graphPath = (
+      kind: string,
+      text?: string,
+      scope?: "in_scope" | "out_of_scope" | "unknown",
+    ): string => {
       const query = new URLSearchParams({ limit: String(GRAPH_PAGE_LIMIT), kind });
       if (text !== undefined) query.set("text", text);
-      if (inScopeOnly) query.set("inScopeOnly", "true");
+      if (scope !== undefined) query.set("scope", scope);
       return `/v1/map?${query.toString()}`;
     };
     const structuralKinds = ["host", "origin", "websocket"] as const;
@@ -493,7 +497,12 @@ export const exportObsidianVault = (input: {
     );
     const scopedStructuralPages = yield* Effect.forEach(
       structuralKinds,
-      (kind) => requestGraph(graphPath(kind, undefined, true)),
+      (kind) => requestGraph(graphPath(kind, undefined, "in_scope")),
+      { concurrency: 3 },
+    );
+    const outOfScopeStructuralPages = yield* Effect.forEach(
+      structuralKinds,
+      (kind) => requestGraph(graphPath(kind, undefined, "out_of_scope")),
       { concurrency: 3 },
     );
     const partitionHosts = new Set<string>();
@@ -511,15 +520,27 @@ export const exportObsidianVault = (input: {
     );
     const scopedPartitionPages = yield* Effect.forEach(
       partitionRequests,
-      ({ kind, host }) => requestGraph(graphPath(kind, `://${host}`, true)),
+      ({ kind, host }) => requestGraph(graphPath(kind, `://${host}`, "in_scope")),
+      { concurrency: 8 },
+    );
+    const outOfScopePartitionPages = yield* Effect.forEach(
+      partitionRequests,
+      ({ kind, host }) => requestGraph(graphPath(kind, `://${host}`, "out_of_scope")),
       { concurrency: 8 },
     );
     const pages = [...structuralPages, ...partitionPages];
     const scopedPages = [...scopedStructuralPages, ...scopedPartitionPages];
+    const outOfScopePages = [...outOfScopeStructuralPages, ...outOfScopePartitionPages];
     const inScopeIds = new Set(scopedPages.flatMap((page) => page.nodes.map((node) => node.id)));
+    const outOfScopeIds = new Set(
+      outOfScopePages.flatMap((page) => page.nodes.map((node) => node.id)),
+    );
     const uniqueNodes = new Map<string, WebRuntimeGraphNode>();
     for (const page of pages) {
-      for (const node of page.nodes) uniqueNodes.set(node.id, node);
+      for (const node of page.nodes) {
+        if (outOfScopeIds.has(node.id)) continue;
+        uniqueNodes.set(node.id, node);
+      }
     }
     const usedNames = new Map<string, Set<string>>();
     const nodesById = new Map<string, ExportNode>();
@@ -549,6 +570,13 @@ export const exportObsidianVault = (input: {
     for (const neighborhood of neighborhoods) {
       for (const edge of neighborhood.edges) {
         edges.set(`${edge.sourceId}\u0000${edge.targetId}\u0000${edge.kind}`, edge);
+      }
+    }
+    // The export excludes out-of-scope nodes, so drop any edge that now points
+    // at a node that is not in the vault.
+    for (const [key, edge] of edges) {
+      if (!nodesById.has(edge.sourceId) || !nodesById.has(edge.targetId)) {
+        edges.delete(key);
       }
     }
 

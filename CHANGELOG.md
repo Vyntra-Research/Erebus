@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-beta.59 - 2026-12-09
+
+### Fixed
+
+- The Obsidian map export now excludes explicit out-of-scope nodes and drops every edge that points at them. Unknown nodes are still exported and marked not in scope.
+
+### Changed
+
+- The Web capture selector hides ended captures by default and adds an "Ended" toggle. An "End idle" action ends open captures that no longer have a running proxy without deleting their stored evidence.
+
 ## 2.0.0-beta.58 - 2026-12-08
 
 ### Fixed

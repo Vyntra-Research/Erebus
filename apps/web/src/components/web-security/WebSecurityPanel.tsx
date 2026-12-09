@@ -460,6 +460,7 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
   const [status, setStatus] = useState<WebRuntimeHealth>(EMPTY_STATUS);
   const [sessions, setSessions] = useState<readonly WebRuntimeCaptureSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
+  const [showEndedSessions, setShowEndedSessions] = useState(false);
   const [traffic, setTraffic] = useState<readonly WebRuntimeTrafficSummary[]>([]);
   const [trafficNextCursor, setTrafficNextCursor] = useState<string | null>(null);
   const [webSockets, setWebSockets] = useState<readonly WebRuntimeWebSocketEventSummary[]>([]);
@@ -1145,6 +1146,34 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
     await refreshEvidence();
   };
 
+  const endIdleCaptures = async () => {
+    if (idleOpenSessions.length === 0) return;
+    if (
+      !window.confirm(
+        `End ${idleOpenSessions.length} open capture${idleOpenSessions.length === 1 ? "" : "s"} with no running proxy? Stored evidence is kept.`,
+      )
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      for (const session of idleOpenSessions) {
+        const result = await endSession({ environmentId, input: { id: session.id } });
+        if (result._tag === "Failure") throw new Error(commandError(result));
+      }
+      await refresh();
+      await refreshEvidence();
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: "Could not end idle captures",
+        description: error instanceof Error ? error.message : "The operation failed.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const selectTraffic = async (item: WebRuntimeTrafficSummary) => {
     selectedTrafficRequestRef.current = item.id;
     setSelectedTrafficId(item.id);
@@ -1508,8 +1537,14 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
     await refresh();
   };
 
-  const sessionOptions = sessions.toSorted((left, right) =>
-    right.startedAt.localeCompare(left.startedAt),
+  const sessionOptions = sessions
+    .filter(
+      (session) =>
+        showEndedSessions || session.endedAt === null || session.id === selectedSessionId,
+    )
+    .toSorted((left, right) => right.startedAt.localeCompare(left.startedAt));
+  const idleOpenSessions = sessions.filter(
+    (session) => session.endedAt === null && session.proxyState !== "running",
   );
   const statusTone =
     status.status === "healthy"
@@ -1746,6 +1781,26 @@ export function WebSecurityPanel({ environmentId, threadId }: WebSecurityPanelPr
               </option>
             ))}
           </select>
+          <label className="flex h-7 items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={showEndedSessions}
+              onChange={(event) => setShowEndedSessions(event.target.checked)}
+            />
+            Ended
+          </label>
+          {idleOpenSessions.length > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 whitespace-nowrap"
+              disabled={busy}
+              onClick={() => void endIdleCaptures()}
+            >
+              End idle ({idleOpenSessions.length})
+            </Button>
+          ) : null}
           {activeSession?.endedAt === null ? (
             <Button
               type="button"
