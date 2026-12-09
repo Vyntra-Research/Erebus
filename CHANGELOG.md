@@ -6,7 +6,7 @@
 
 - The Obsidian map export now excludes explicit out-of-scope nodes and drops every edge that points at them. Unknown nodes are still exported and marked not in scope.
 - Deleting a standalone thread now stops that workspace's capture runtime before removing the managed workspace, so its capture database is deleted instead of staying locked by the daemon.
-- Browser extension traffic is no longer captured just because Erebus controls a tab. Extension discovery now pairs a control-only session, automation attaches without enabling network capture, and `web_capture_control` resume arms recording explicitly; pause disarms it while browser control keeps working. Existing open extension sessions are migrated to control-only and stop recording until they are armed.
+- Browser extension traffic is no longer captured just because Erebus controls a tab. Extension discovery now pairs a control-only session, automation attaches without enabling network capture, and `web_capture_control` resume arms recording explicitly; pause disarms it while browser control keeps working. Existing open extension sessions are migrated to control-only and stop recording until they are armed, and the capture runtime rejects ingested traffic for unarmed sessions so an old extension build cannot keep recording.
 
 ### Changed
 
