@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0-beta.60 - 2026-12-11
+
+### Added
+
+- Apple Silicon Macs can build and run Erebus from source with `pnpm dist:desktop:dmg:arm64`. Full Tests now runs the smoke suite on macOS, and the install docs cover the native toolchain, unsigned-app quarantine, the lack of an update feed, and the missing Host Computer Use.
+
+### Fixed
+
+- Packaged builds resolve the unpacked Microsandbox `msb` and libkrunfw runtime from the Electron archive on macOS and Linux instead of handing the native launcher a path inside `app.asar`.
+- The local backend now exits on macOS when the Electron parent dies, matching Linux, so a crashed desktop cannot leave an orphan holding the backend port.
+
 ## 2.0.0-beta.59 - 2026-12-09
 
 ### Fixed
