@@ -207,6 +207,37 @@ describe("resolveMicrosandboxBinaryPaths", () => {
     }
   });
 
+  it("finds the unpacked macOS runtime pair next to app.asar", async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "erebus-msb-packaged-"));
+    const packageDirectory = NodePath.join(
+      directory,
+      "app.asar.unpacked",
+      "node_modules",
+      "@superradcompany",
+      "microsandbox-darwin-arm64",
+    );
+    try {
+      await NodeFSP.mkdir(NodePath.join(packageDirectory, "bin"), { recursive: true });
+      await NodeFSP.mkdir(NodePath.join(packageDirectory, "lib"), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(packageDirectory, "bin", "msb"), "msb");
+      await NodeFSP.writeFile(NodePath.join(packageDirectory, "lib", "libkrunfw.5.dylib"), "dylib");
+
+      expect(
+        resolveMicrosandboxBinaryPaths({
+          platform: "darwin",
+          arch: "arm64",
+          resourcesPath: directory,
+          moduleDirectory: NodePath.join(directory, "app.asar", "apps", "server", "dist"),
+        }),
+      ).toEqual({
+        msbPath: NodePath.join(packageDirectory, "bin", "msb"),
+        libkrunfwPath: NodePath.join(packageDirectory, "lib", "libkrunfw.5.dylib"),
+      });
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("does not resolve packaged Windows binaries on other platforms", () => {
     expect(
       resolveMicrosandboxBinaryPaths({

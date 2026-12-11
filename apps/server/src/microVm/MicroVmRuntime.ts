@@ -96,22 +96,77 @@ const liveSandboxes = new Map<string, Microsandbox.Sandbox>();
 
 const liveSandboxKey = (home: string, name: string): string => `${home}\0${name}`;
 
+interface PackagedMicrosandboxLayout {
+  /** Asar archive that holds the server tree in a packaged build. */
+  readonly archive: string;
+  readonly packageName: string;
+  readonly msbFileName: string;
+  readonly isLibkrunfw: (fileName: string) => boolean;
+}
+
+function packagedMicrosandboxLayout(
+  platform: NodeJS.Platform,
+  arch: string,
+): PackagedMicrosandboxLayout | null {
+  switch (platform) {
+    case "win32":
+      return {
+        archive: "server.asar",
+        packageName:
+          arch === "arm64" ? "microsandbox-win32-arm64-msvc" : "microsandbox-win32-x64-msvc",
+        msbFileName: "msb.exe",
+        isLibkrunfw: (fileName) => fileName === "libkrunfw.dll",
+      };
+    case "darwin":
+      // Microsandbox publishes a macOS runtime for Apple Silicon only.
+      return arch === "arm64"
+        ? {
+            archive: "app.asar",
+            packageName: "microsandbox-darwin-arm64",
+            msbFileName: "msb",
+            // The dylib name carries the libkrunfw ABI version (libkrunfw.5.dylib).
+            isLibkrunfw: (fileName) => /^libkrunfw(\.\d+)*\.dylib$/.test(fileName),
+          }
+        : null;
+    default:
+      return null;
+  }
+}
+
+function findLibkrunfw(
+  libDirectory: string,
+  isLibkrunfw: (fileName: string) => boolean,
+): string | null {
+  let entries: string[];
+  try {
+    entries = NodeFS.readdirSync(libDirectory);
+  } catch {
+    return null;
+  }
+  const fileName = entries.toSorted().find(isLibkrunfw);
+  return fileName === undefined ? null : NodePath.join(libDirectory, fileName);
+}
+
+/**
+ * Packaged builds keep the microsandbox SDK inside an asar archive, so its own
+ * package lookup returns an archive path that the native runtime cannot
+ * execute. Resolve the real binaries electron-builder unpacks beside it.
+ */
 export function resolveMicrosandboxBinaryPaths(input: {
   readonly platform: NodeJS.Platform;
   readonly arch: string;
   readonly resourcesPath?: string | undefined;
   readonly moduleDirectory: string;
 }): { readonly msbPath: string; readonly libkrunfwPath: string } | null {
-  if (input.platform !== "win32") return null;
-  const packageName =
-    input.arch === "arm64" ? "microsandbox-win32-arm64-msvc" : "microsandbox-win32-x64-msvc";
+  const layout = packagedMicrosandboxLayout(input.platform, input.arch);
+  if (layout === null) return null;
   const roots: string[] = [];
   if (input.resourcesPath !== undefined && input.resourcesPath.length > 0) {
-    roots.push(NodePath.join(input.resourcesPath, "server.asar.unpacked", "node_modules"));
+    roots.push(NodePath.join(input.resourcesPath, `${layout.archive}.unpacked`, "node_modules"));
   }
   const unpackedModuleDirectory = input.moduleDirectory.replace(
-    `${NodePath.sep}server.asar${NodePath.sep}`,
-    `${NodePath.sep}server.asar.unpacked${NodePath.sep}`,
+    `${NodePath.sep}${layout.archive}${NodePath.sep}`,
+    `${NodePath.sep}${layout.archive}.unpacked${NodePath.sep}`,
   );
   roots.push(NodePath.resolve(unpackedModuleDirectory, "../../..", "node_modules"));
 
@@ -119,10 +174,10 @@ export function resolveMicrosandboxBinaryPaths(input: {
   for (const root of roots) {
     if (seen.has(root)) continue;
     seen.add(root);
-    const packageDirectory = NodePath.join(root, "@superradcompany", packageName);
-    const msbPath = NodePath.join(packageDirectory, "bin", "msb.exe");
-    const libkrunfwPath = NodePath.join(packageDirectory, "lib", "libkrunfw.dll");
-    if (NodeFS.existsSync(msbPath) && NodeFS.existsSync(libkrunfwPath)) {
+    const packageDirectory = NodePath.join(root, "@superradcompany", layout.packageName);
+    const msbPath = NodePath.join(packageDirectory, "bin", layout.msbFileName);
+    const libkrunfwPath = findLibkrunfw(NodePath.join(packageDirectory, "lib"), layout.isLibkrunfw);
+    if (libkrunfwPath !== null && NodeFS.existsSync(msbPath)) {
       return { msbPath, libkrunfwPath };
     }
   }
@@ -555,19 +610,36 @@ export async function materializeWindowlessWindowsExecutable(
   }
 }
 
-async function configureWindowlessWindowsRuntime(
-  sdk: MicrosandboxModule,
-  home: string,
-  platform: NodeJS.Platform,
-  arch: NodeJS.Architecture,
-): Promise<void> {
-  if (platform !== "win32") return;
-  const packaged = resolveMicrosandboxBinaryPaths({
+const resolveHostMicrosandboxBinaryPaths = (platform: NodeJS.Platform, arch: NodeJS.Architecture) =>
+  resolveMicrosandboxBinaryPaths({
     platform,
     arch,
     resourcesPath: (process as NodeJS.Process & { readonly resourcesPath?: string }).resourcesPath,
     moduleDirectory: NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)),
   });
+
+async function prepareMicrosandboxRuntime(
+  sdk: MicrosandboxModule,
+  home: string,
+  platform: NodeJS.Platform,
+  arch: NodeJS.Architecture,
+): Promise<void> {
+  if (platform === "win32") {
+    await configureWindowlessWindowsRuntime(sdk, home, arch);
+    return;
+  }
+  const packaged = resolveHostMicrosandboxBinaryPaths(platform, arch);
+  if (packaged === null) return;
+  process.env.MSB_PATH = packaged.msbPath;
+  process.env.MSB_LIBKRUNFW_PATH = packaged.libkrunfwPath;
+}
+
+async function configureWindowlessWindowsRuntime(
+  sdk: MicrosandboxModule,
+  home: string,
+  arch: NodeJS.Architecture,
+): Promise<void> {
+  const packaged = resolveHostMicrosandboxBinaryPaths("win32", arch);
   const runtime = await sdk.ensureRuntime(
     packaged === null
       ? { home }
@@ -830,9 +902,7 @@ export const make = Effect.fn("MicroVmRuntime.make")(function* (stateDir: string
   const sdk = yield* attempt("load", () => import("microsandbox"));
   const platform = yield* HostProcessPlatform;
   const arch = yield* HostProcessArchitecture;
-  yield* attempt("prepare-runtime", () =>
-    configureWindowlessWindowsRuntime(sdk, home, platform, arch),
-  );
+  yield* attempt("prepare-runtime", () => prepareMicrosandboxRuntime(sdk, home, platform, arch));
   sdk.setDefaultBackend("local");
 
   const getHandle = (name: string) => attempt("get", () => sdk.Sandbox.get(name));
