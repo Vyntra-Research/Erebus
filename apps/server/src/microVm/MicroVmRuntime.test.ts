@@ -238,11 +238,52 @@ describe("resolveMicrosandboxBinaryPaths", () => {
     }
   });
 
-  it("does not resolve packaged Windows binaries on other platforms", () => {
+  it("finds the unpacked Linux runtime pair next to app.asar", async () => {
+    const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "erebus-msb-packaged-"));
+    const packageDirectory = NodePath.join(
+      directory,
+      "app.asar.unpacked",
+      "node_modules",
+      "@superradcompany",
+      "microsandbox-linux-x64-gnu",
+    );
+    try {
+      await NodeFSP.mkdir(NodePath.join(packageDirectory, "bin"), { recursive: true });
+      await NodeFSP.mkdir(NodePath.join(packageDirectory, "lib"), { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(packageDirectory, "bin", "msb"), "msb");
+      await NodeFSP.writeFile(
+        NodePath.join(packageDirectory, "lib", "libkrunfw.so.5.6.1"),
+        "shared object",
+      );
+
+      expect(
+        resolveMicrosandboxBinaryPaths({
+          platform: "linux",
+          arch: "x64",
+          resourcesPath: directory,
+          moduleDirectory: NodePath.join(directory, "app.asar", "apps", "server", "dist"),
+        }),
+      ).toEqual({
+        msbPath: NodePath.join(packageDirectory, "bin", "msb"),
+        libkrunfwPath: NodePath.join(packageDirectory, "lib", "libkrunfw.so.5.6.1"),
+      });
+    } finally {
+      await NodeFSP.rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("does not resolve a packaged runtime for an unsupported platform or architecture", () => {
+    expect(
+      resolveMicrosandboxBinaryPaths({
+        platform: "darwin",
+        arch: "x64",
+        moduleDirectory: "/Applications/Erebus.app/Contents/Resources/app.asar/apps/server/dist",
+      }),
+    ).toBeNull();
     expect(
       resolveMicrosandboxBinaryPaths({
         platform: "linux",
-        arch: "x64",
+        arch: "arm64",
         moduleDirectory: "/srv/erebus/apps/server/dist",
       }),
     ).toBeNull();

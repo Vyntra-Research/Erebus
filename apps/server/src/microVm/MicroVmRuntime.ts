@@ -128,6 +128,17 @@ function packagedMicrosandboxLayout(
             isLibkrunfw: (fileName) => /^libkrunfw(\.\d+)*\.dylib$/.test(fileName),
           }
         : null;
+    case "linux":
+      // The Linux release is the x64 AppImage built against glibc.
+      return arch === "x64"
+        ? {
+            archive: "app.asar",
+            packageName: "microsandbox-linux-x64-gnu",
+            msbFileName: "msb",
+            // The shared object carries the libkrunfw ABI version (libkrunfw.so.5.6.1).
+            isLibkrunfw: (fileName) => /^libkrunfw(\.\d+)*\.so(\.\d+)*$/.test(fileName),
+          }
+        : null;
     default:
       return null;
   }
