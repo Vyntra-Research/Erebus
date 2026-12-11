@@ -5,6 +5,7 @@
 ### Added
 
 - Apple Silicon Macs can build and run Erebus from source with `pnpm dist:desktop:dmg:arm64`. Full Tests now runs the smoke suite on macOS, and the install docs cover the native toolchain, unsigned-app quarantine, the lack of an update feed, and the missing Host Computer Use.
+- SecretHound installs and updates its `darwin-arm64` release on Apple Silicon Macs. The module previously reported unsupported because upstream only published an amd64 macOS binary; SecretHound v1.3.4 adds the arm64 asset.
 
 ### Fixed
 
