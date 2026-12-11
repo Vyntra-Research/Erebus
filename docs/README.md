@@ -19,7 +19,7 @@
 - [Project icons](./user/project-settings.md)
 - [Updates](./user/updating.md)
 
-The current release is the Windows and x64 Linux desktop app with Codex and OpenCode.
+The current release is the Windows and x64 Linux desktop app with Codex and OpenCode. Apple Silicon Macs build and run it from source.
 
 ## Work on Erebus
 

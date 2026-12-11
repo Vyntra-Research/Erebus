@@ -2,7 +2,7 @@
 
 Erebus is a local research harness for offensive security work. It wraps Codex and OpenCode with a research-oriented UI, durable thread and project history, co-agents, an independent Judge, web capture, and isolated microVMs. It began as a fork of T3 Code; keep the inherited contracts working while removing inherited complexity that does not serve research.
 
-Current release: Windows and x64 Linux desktops with local Codex and OpenCode. macOS, mobile, relay, the hosted app, and other provider adapters remain in the tree as dormant code.
+Current release: Windows and x64 Linux desktops with local Codex and OpenCode. Apple Silicon macOS builds and runs from source without a release channel. Mobile, relay, the hosted app, and other provider adapters remain in the tree as dormant code.
 
 ## Rules
 
@@ -26,7 +26,7 @@ A behavior is done when it works everywhere it is reachable:
 
 ## Safety
 
-- Never kill by name or pattern. Kill only a PID captured at spawn, or the owner of your port after confirming its working directory. On Windows use `Get-NetTCPConnection` and `Get-Process`; on Linux use `ss` and `/proc`.
+- Never kill by name or pattern. Kill only a PID captured at spawn, or the owner of your port after confirming its working directory. On Windows use `Get-NetTCPConnection` and `Get-Process`; on Linux use `ss` and `/proc`; on macOS use `lsof -nP -iTCP:<port> -sTCP:LISTEN` and `lsof -p <pid> -a -d cwd`.
 - Never start a dev server against a live profile. Copy consistent snapshots in, never out, and never through symlinks.
 - Before a recursive delete, resolve the exact absolute target, confirm it is inside the intended task directory, and check for links or reparse points. Delete one literal path per command.
 - Host Computer Use needs an explicit user request. MicroVM and browser-lab control is free inside its isolated guest.

@@ -47,8 +47,8 @@ If a test would only fail when someone deliberately edits the asserted literal, 
   platform, the runtime path, or the capability through an Effect service or configuration, as
   `ProviderService` does for Computer Use.
 - Tests that genuinely need a host behavior are isolated in the full suite, which runs on Linux.
-  The Full Tests workflow also runs the smoke suite on Windows to catch accidental platform
-  coupling before it reaches the default path.
+  The Full Tests workflow also runs the smoke suite on Windows and macOS to catch accidental
+  platform coupling before it reaches the default path.
 - Never make the default `pnpm test` depend on Electron, a browser, a real provider CLI, or the
   network.
 

@@ -51,3 +51,26 @@ jobs:
 
       - name: Critical-path tests
         run: node scripts/run-smoke-tests.mjs
+
+  macos:
+    name: macOS smoke
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Critical-path tests
+        run: node scripts/run-smoke-tests.mjs

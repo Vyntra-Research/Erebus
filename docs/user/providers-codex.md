@@ -22,7 +22,7 @@ Leave **CODEX_HOME path** empty in the Codex provider settings. Erebus resolves 
 %USERPROFILE%\.erebus\userdata\providers\codex
 ```
 
-On Linux, the default is:
+On Linux and macOS, the default is:
 
 ```text
 $HOME/.erebus/userdata/providers/codex
@@ -38,7 +38,7 @@ $env:CODEX_HOME="$env:USERPROFILE\.erebus\userdata\providers\codex"; codex login
 
 After login, return to **Settings -> Providers -> Codex** and refresh the provider status.
 
-On Linux, the default packaged command is:
+On Linux and macOS, the default packaged command is:
 
 ```sh
 CODEX_HOME="$HOME/.erebus/userdata/providers/codex" codex login

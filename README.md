@@ -6,7 +6,7 @@
 
 Erebus is a local desktop harness for long-running offensive security research with Codex and OpenCode. It keeps research context durable, coordinates parallel work, manages provider sessions, and gives finished findings an independent technical review.
 
-The current release runs on Windows and x64 Linux. Codex and OpenCode are supported providers.
+The current release runs on Windows and x64 Linux. Apple Silicon Macs can build and run Erebus from source. Codex and OpenCode are supported providers.
 
 <p align="center">
   <img src="./docs/assets/erebus-wallpaper-dither.jpg" alt="Erebus with a dark wallpaper and dither effect" width="49%">
@@ -144,6 +144,14 @@ Build the Linux x64 AppImage on Linux with:
 ```sh
 pnpm dist:desktop:linux
 ```
+
+Build the unsigned Apple Silicon disk image on macOS with:
+
+```sh
+pnpm dist:desktop:dmg:arm64
+```
+
+Packaging builds the web capture runtime from the `native/erebus-web` submodule, so clone with `--recurse-submodules` or run `git submodule update --init native/erebus-web` first. See [Install and first run](./docs/user/install.md#build-from-source) for the native toolchain on each platform.
 
 Development state stays in the worktree-local `.t3` directory. Packaged builds use the Erebus profile under `.erebus`.
 

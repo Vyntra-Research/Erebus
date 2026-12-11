@@ -21,6 +21,8 @@ const suites = [
       "src/persistence/Layers/Sqlite.test.ts",
       "src/provider/Layers/ProviderService.test.ts",
       "src/webRuntime/WebRuntimeClient.test.ts",
+      "src/DesktopParentWatchdog.test.ts",
+      "src/microVm/MicroVmRuntime.test.ts",
     ],
   },
   {
