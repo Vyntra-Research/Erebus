@@ -23,6 +23,7 @@ const suites = [
       "src/webRuntime/WebRuntimeClient.test.ts",
       "src/DesktopParentWatchdog.test.ts",
       "src/microVm/MicroVmRuntime.test.ts",
+      "src/pentestModules/runtime.test.ts",
     ],
   },
   {
