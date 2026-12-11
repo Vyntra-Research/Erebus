@@ -66,8 +66,10 @@ export function supervise<A, E, R>(
 ): Effect.Effect<A | void, E, R> {
   if (expectedParentPid === undefined) return server;
 
+  // Linux and macOS re-parent an orphaned backend, so its parent PID changes
+  // when the desktop process exits.
   return Effect.flatMap(HostProcessPlatform, (platform) =>
-    platform !== "linux"
+    platform !== "linux" && platform !== "darwin"
       ? server
       : Effect.raceFirst(
           server,

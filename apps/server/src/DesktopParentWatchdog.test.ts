@@ -28,26 +28,28 @@ describe("DesktopParentWatchdog", () => {
     assert.equal(reachabilityChecks, 0);
   });
 
-  it.effect("finalizes the server scope when the Linux desktop parent exits", () =>
-    Effect.gen(function* () {
-      let parentPid = 42;
-      const finalized = yield* Deferred.make<void>();
-      const fiber = yield* DesktopParentWatchdog.supervise(makeScopedServer(finalized), 42, {
-        pollInterval: "100 millis",
-        readParentPid: () => parentPid,
-        isProcessReachable: () => true,
-      }).pipe(Effect.provideService(HostProcessPlatform, "linux"), Effect.forkChild);
+  for (const platform of ["linux", "darwin"] as const) {
+    it.effect(`finalizes the server scope when the ${platform} desktop parent exits`, () =>
+      Effect.gen(function* () {
+        let parentPid = 42;
+        const finalized = yield* Deferred.make<void>();
+        const fiber = yield* DesktopParentWatchdog.supervise(makeScopedServer(finalized), 42, {
+          pollInterval: "100 millis",
+          readParentPid: () => parentPid,
+          isProcessReachable: () => true,
+        }).pipe(Effect.provideService(HostProcessPlatform, platform), Effect.forkChild);
 
-      yield* Effect.yieldNow;
-      assert.isFalse(yield* Deferred.isDone(finalized));
+        yield* Effect.yieldNow;
+        assert.isFalse(yield* Deferred.isDone(finalized));
 
-      parentPid = 1;
-      yield* TestClock.adjust("100 millis");
-      yield* Fiber.join(fiber);
+        parentPid = 1;
+        yield* TestClock.adjust("100 millis");
+        yield* Fiber.join(fiber);
 
-      assert.isTrue(yield* Deferred.isDone(finalized));
-    }),
-  );
+        assert.isTrue(yield* Deferred.isDone(finalized));
+      }),
+    );
+  }
 
   it.effect("leaves servers without a desktop parent PID under their existing lifetime", () =>
     Effect.gen(function* () {
