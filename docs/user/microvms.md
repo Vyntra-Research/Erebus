@@ -4,7 +4,7 @@ Erebus provides local Microsandbox microVMs for builds, fuzzing, test services, 
 
 ## Requirements
 
-MicroVMs require hardware virtualization. Enable Windows Hypervisor Platform on Windows or KVM on Linux. The default guest is a minimal Debian image, so install the compiler, debugger, language runtime, or other tools the task needs.
+MicroVMs require hardware virtualization. Enable Windows Hypervisor Platform on Windows or KVM on Linux. Apple Silicon Macs use Hypervisor.framework and need no setup; Intel Macs have no microVM runtime. The default guest is a minimal Debian image, so install the compiler, debugger, language runtime, or other tools the task needs.
 
 ## Private source copies
 

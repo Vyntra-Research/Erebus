@@ -1,6 +1,6 @@
 # Install Erebus
 
-The current Erebus release targets Windows 10 and newer and current x64 glibc-based Linux distributions. It runs locally with Codex or OpenCode.
+The current Erebus release targets Windows 10 and newer and current x64 glibc-based Linux distributions. Apple Silicon Macs can build and run Erebus from source. It runs locally with Codex or OpenCode.
 
 ## Desktop release
 
@@ -58,9 +58,11 @@ Erebus checks for a newer stable Argos release at most once every 24 hours. It v
 Source builds need Node.js 24.13.1 or newer within the Node 24 line, plus pnpm 11. Clone the repository first:
 
 ```sh
-git clone https://github.com/Vyntra-Research/Erebus.git
+git clone --recurse-submodules https://github.com/Vyntra-Research/Erebus.git
 cd Erebus
 ```
+
+The web capture runtime builds from the `native/erebus-web` submodule. In an existing clone, run `git submodule update --init native/erebus-web` before packaging.
 
 Build the Windows installer on Windows:
 
@@ -86,7 +88,21 @@ pnpm install
 pnpm dist:desktop:linux
 ```
 
-The unsigned development artifacts are written under `release/`. The Windows installer may still show a trust warning until release signing is configured.
+Build the macOS disk image on an Apple Silicon Mac. Install the Xcode Command Line Tools and a current stable Rust toolchain first. The packaging script uses `sips`, `iconutil`, and `lipo` from macOS:
+
+```sh
+xcode-select --install
+pnpm install
+pnpm dist:desktop:dmg:arm64
+```
+
+The unsigned development artifacts are written under `release/`. The Windows installer may still show a trust warning until release signing is configured. An unsigned macOS app built on the same Mac opens directly. If you copy it from another machine, macOS quarantines it; remove the quarantine attribute before opening it:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Erebus (Beta).app"
+```
+
+The macOS build has no update feed, so the built-in updater stays disabled. Rebuild from source to update. Host Computer Use is available only on Windows.
 
 ## Next steps
 

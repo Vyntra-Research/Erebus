@@ -27,7 +27,7 @@ Invalid rules are ignored. An invalid file is ignored entirely, and the server l
 
 ## Key syntax
 
-Modifiers: `mod` (`ctrl` in the supported Windows and Linux builds), `cmd` / `meta`, `ctrl` /
+Modifiers: `mod` (`ctrl` on Windows and Linux, `cmd` on macOS), `cmd` / `meta`, `ctrl` /
 `control`, `shift`, and `alt` / `option`.
 
 Examples: `mod+j`, `mod+shift+d`, `ctrl+l`, `cmd+k`.
