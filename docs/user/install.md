@@ -113,7 +113,7 @@ The macOS build has no update feed, so the built-in updater stays disabled. Rebu
 Host Computer Use on macOS needs two permissions for Erebus under **System Settings → Privacy & Security**:
 
 - **Accessibility**, to read windows and send mouse and keyboard input.
-- **Screen & System Audio Recording**, for window screenshots, which need macOS 14 or newer.
+- **Screen & System Audio Recording**, for window screenshots, which need macOS 14 or newer. Listing windows and sending input still work on older macOS versions.
 
 macOS asks for each one the first time an agent uses Computer Use. Restart Erebus after granting Screen Recording. The image is unsigned, so macOS treats a new build as a different app: grant both permissions again after updating, and remove a stale Erebus entry if the toggle has no effect. While an agent acts on the computer, a banner at the bottom of the screen says so.
 

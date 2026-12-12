@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::AnyThread;
+use objc2::runtime::AnyClass;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
@@ -42,6 +43,14 @@ enum CaptureError {
 }
 
 pub fn capture_window(window_id: u64) -> Result<Captured, ToolError> {
+    // ScreenCaptureKit's single-window screenshot API arrived in macOS 14. Do
+    // not call into a missing class on older hosts; listing and input still work.
+    if AnyClass::get(c"SCScreenshotManager").is_none() {
+        return Err(ToolError::new(
+            "screen_capture_unavailable",
+            "Window screenshots require macOS 14 or newer. Listing windows and sending input still work.",
+        ));
+    }
     require_screen_recording()?;
     let window_id = u32::try_from(window_id).map_err(|_| not_found())?;
     let (sender, receiver) = mpsc::channel::<Result<Captured, CaptureError>>();
