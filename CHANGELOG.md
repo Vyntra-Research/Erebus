@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.65 - 2026-12-12
+
+### Fixed
+
+- Removing a crashed Windows microVM no longer fails when a protected process has reused the VM's recorded runtime PID. Once the guest is terminal and Microsandbox refuses the delete with that verification error, Erebus clears the stale PID from its catalog and retries the removal. Normal removals and active microVMs are unchanged.
+
 ## 2.0.0-beta.64 - 2026-12-12
 
 ### Added
