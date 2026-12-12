@@ -19,7 +19,9 @@ import {
   createBuildConfig,
   DESKTOP_ELECTRON_LANGUAGES,
   DESKTOP_FILE_EXCLUSIONS,
+  COMPUTER_USE_EXTRA_RESOURCES,
   DESKTOP_EXTRA_RESOURCES,
+  MAC_COMPUTER_USE_EXTRA_FILES,
   MAC_FILE_EXCLUSIONS,
   InvalidMacPasskeyRpDomainError,
   InvalidMacPasskeyPublishableKeyError,
@@ -1595,6 +1597,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
   );
 
+  it.effect("ships the macOS Computer Use runtime in Contents/Helpers", () =>
+    Effect.gen(function* () {
+      const config = yield* createBuildConfig(
+        "mac",
+        "dmg",
+        "1.0.0-beta",
+        false,
+        false,
+        undefined,
+        undefined,
+      );
+
+      const mac = config.mac as Record<string, unknown>;
+      assert.deepStrictEqual(mac.extraFiles, [...MAC_COMPUTER_USE_EXTRA_FILES]);
+      assert.deepStrictEqual(config.extraResources, [...DESKTOP_EXTRA_RESOURCES]);
+    }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })))),
+  );
+
   it.effect("uses the nightly DMG background for nightly macOS builds", () =>
     Effect.gen(function* () {
       const config = yield* createBuildConfig(
@@ -1662,9 +1682,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         from: "apps/desktop/prod-resources/erebus-web",
         to: "erebus-web",
       },
+    ]);
+    assert.deepStrictEqual(COMPUTER_USE_EXTRA_RESOURCES, [
       {
         from: "apps/desktop/prod-resources/computer-use",
         to: "computer-use",
+      },
+    ]);
+    assert.deepStrictEqual(MAC_COMPUTER_USE_EXTRA_FILES, [
+      {
+        from: "apps/desktop/prod-resources/computer-use",
+        to: "Helpers",
       },
     ]);
     assert.deepStrictEqual(resolveResourceMonitorRustTargets("mac", "universal"), [
