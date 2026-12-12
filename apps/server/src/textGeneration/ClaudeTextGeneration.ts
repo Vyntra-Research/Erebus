@@ -49,6 +49,7 @@ import {
 } from "../provider/Drivers/ClaudeHome.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
+const CLAUDE_READ_ONLY_TOOLS = "Read,Grep,Glob";
 
 /**
  * Schema for the wrapper JSON returned by `claude -p --output-format json`.
@@ -90,7 +91,8 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       | "generateCommitMessage"
       | "generatePrContent"
       | "generateBranchName"
-      | "generateThreadTitle",
+      | "generateThreadTitle"
+      | "generateStructured",
     value: unknown,
     detail: string,
   ): Effect.Effect<string, TextGenerationError> =>
@@ -115,16 +117,22 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     prompt,
     outputSchemaJson,
     modelSelection,
+    timeoutMs = CLAUDE_TIMEOUT_MS,
+    readOnly = false,
   }: {
     operation:
       | "generateCommitMessage"
       | "generatePrContent"
       | "generateBranchName"
-      | "generateThreadTitle";
+      | "generateThreadTitle"
+      | "generateStructured";
     cwd: string;
     prompt: string;
     outputSchemaJson: S;
     modelSelection: ModelSelection;
+    timeoutMs?: number;
+    /** Limit the run to reading files, for isolated reviews such as the research Judge. */
+    readOnly?: boolean;
   }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
     const jsonSchemaStr = yield* encodeJsonForOperation(
       operation,
@@ -174,6 +182,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           resolveClaudeApiModelId(modelSelection),
           ...(cliEffort ? ["--effort", cliEffort] : []),
           ...(settingsJson ? ["--settings", settingsJson] : []),
+          // Read-only reviews get the file reading tools and no MCP servers, so
+          // skipping permission prompts cannot let them write or run anything.
+          ...(readOnly ? ["--tools", CLAUDE_READ_ONLY_TOOLS, "--strict-mcp-config"] : []),
           "--dangerously-skip-permissions",
         ],
         { env: claudeEnvironment },
@@ -226,7 +237,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
 
     const rawStdout = yield* runClaudeCommand().pipe(
       Effect.scoped,
-      Effect.timeoutOption(CLAUDE_TIMEOUT_MS),
+      Effect.timeoutOption(timeoutMs),
       Effect.flatMap(
         Option.match({
           onNone: () =>
@@ -364,10 +375,25 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       };
     });
 
+  const generateStructured: NonNullable<
+    TextGeneration.TextGeneration["Service"]["generateStructured"]
+  > = Effect.fn("ClaudeTextGeneration.generateStructured")(function* (input) {
+    return yield* runClaudeJson({
+      operation: "generateStructured",
+      cwd: input.cwd,
+      prompt: input.prompt,
+      outputSchemaJson: input.outputSchema,
+      modelSelection: input.modelSelection,
+      readOnly: true,
+      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+    });
+  });
+
   return {
     generateCommitMessage,
     generatePrContent,
     generateBranchName,
     generateThreadTitle,
+    generateStructured,
   } satisfies TextGeneration.TextGeneration["Service"];
 });
