@@ -159,6 +159,10 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
       ...(ultracode ? { ultracode: true } : {}),
+      // Text generation never needs project or user hooks. Disable them in the
+      // CLI settings so a checked-out repository cannot run shell commands while
+      // an isolated review reads its files.
+      disableAllHooks: true,
     };
     const settingsJson =
       Object.keys(settings).length > 0
