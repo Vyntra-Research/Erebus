@@ -108,7 +108,16 @@ The unsigned development artifacts are written under `release/`. The Windows ins
 xattr -dr com.apple.quarantine "/Applications/Erebus (Beta).app"
 ```
 
-The macOS build has no update feed, so the built-in updater stays disabled. Rebuild from source to update. Host Computer Use is available only on Windows; agents can still observe and drive the display of a desktop microVM.
+The macOS build has no update feed, so the built-in updater stays disabled. Rebuild from source to update.
+
+Host Computer Use on macOS needs two permissions for Erebus under **System Settings → Privacy & Security**:
+
+- **Accessibility**, to read windows and send mouse and keyboard input.
+- **Screen & System Audio Recording**, for window screenshots, which need macOS 14 or newer.
+
+macOS asks for each one the first time an agent uses Computer Use. Restart Erebus after granting Screen Recording. The image is unsigned, so macOS treats a new build as a different app: grant both permissions again after updating, and remove a stale Erebus entry if the toggle has no effect. While an agent acts on the computer, a banner at the bottom of the screen says so.
+
+Linux has no host Computer Use; agents can still observe and drive the display of a desktop microVM.
 
 ## Next steps
 

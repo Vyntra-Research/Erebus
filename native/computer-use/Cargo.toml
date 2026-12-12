@@ -3,15 +3,26 @@ name = "erebus-computer-use"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-description = "Windows desktop automation runtime for Erebus"
+description = "Desktop automation runtime for Erebus on Windows and macOS"
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.145"
 
-[target.'cfg(windows)'.dependencies]
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 base64 = "0.22.1"
 image = { version = "0.25.9", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-screen-capture-kit = "0.3"
+
+[target.'cfg(windows)'.dependencies]
 uiautomation = { version = "0.25.3", features = ["input"] }
 windows = { version = "0.62.2", features = [
   "Win32",

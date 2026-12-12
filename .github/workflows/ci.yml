@@ -228,6 +228,32 @@ jobs:
         if: needs.plan.outputs.web_runtime == 'true'
         run: pnpm --dir native/erebus-web/extension build
 
+  native-macos:
+    name: Native (macOS)
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/computer-use -> target
+
+      - name: Lint computer use
+        run: cargo clippy --locked --all-targets --manifest-path native/computer-use/Cargo.toml -- -D warnings
+
+      - name: Test computer use
+        run: cargo test --locked --manifest-path native/computer-use/Cargo.toml
+
   result:
     name: CI
     if: always()
@@ -237,6 +263,7 @@ jobs:
       - smoke
       - build
       - native
+      - native-macos
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -247,7 +274,8 @@ jobs:
             quality=${{ needs.quality.result }},
             smoke=${{ needs.smoke.result }},
             build=${{ needs.build.result }},
-            native=${{ needs.native.result }}
+            native=${{ needs.native.result }},
+            native_macos=${{ needs.native-macos.result }}
         run: |
           if [[ "$RESULTS" == *failure* || "$RESULTS" == *cancelled* ]]; then
             echo "One or more selected CI jobs did not pass: $RESULTS" >&2

@@ -221,7 +221,8 @@ const resolveWebRuntimePath = Effect.fn("desktop.backendConfiguration.resolveWeb
 const resolveComputerUsePath = Effect.fn("desktop.backendConfiguration.resolveComputerUsePath")(
   function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
-    if (environment.platform !== "win32") {
+    // The Computer Use runtime has Windows and macOS backends; Linux has none yet.
+    if (environment.platform !== "win32" && environment.platform !== "darwin") {
       return Option.none<string>();
     }
     const fileSystem = yield* FileSystem.FileSystem;

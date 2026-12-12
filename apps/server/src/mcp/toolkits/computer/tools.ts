@@ -66,7 +66,7 @@ export type ComputerSnapshotResult = typeof ComputerSnapshotResult.Type;
 
 export const ComputerSnapshotTool = Tool.make("computer_get_window_state", {
   description:
-    "Observe one window before acting. Returns a bounded screenshot of the window and, with includeText=true, an accessibility tree whose bracketed indexes address elements. accessibility.documentText carries the real multiline document text from UI Automation TextPattern; value fields normalize newlines to spaces. Element indexes and screenshot coordinates are valid only for this observation; re-observe after every action that can change the UI. Prefer elementIndex over raw coordinates when the window exposes accessibility. Screenshots are window-relative and work while the window is occluded.",
+    "Observe one window before acting. Returns a bounded screenshot of the window and, with includeText=true, an accessibility tree whose bracketed indexes address elements. accessibility.documentText carries the real multiline document text (UI Automation TextPattern on Windows, the text area value on macOS); value fields normalize newlines to spaces. Element indexes and screenshot coordinates are valid only for this observation; re-observe after every action that can change the UI. Prefer elementIndex over raw coordinates when the window exposes accessibility. Screenshots are window-relative and work while the window is occluded.",
   parameters: Schema.Struct({
     windowId: WindowId,
     includeScreenshot: Schema.optionalKey(Schema.Boolean).annotate({
@@ -74,7 +74,7 @@ export const ComputerSnapshotTool = Tool.make("computer_get_window_state", {
     }),
     includeText: Schema.optionalKey(Schema.Boolean).annotate({
       description:
-        "Collect the indexed UI Automation tree. Defaults to false; set true when you need elementIndex actions or a text view of the UI.",
+        "Collect the indexed accessibility tree. Defaults to false; set true when you need elementIndex actions or a text view of the UI.",
     }),
   }),
   success: ComputerSnapshotResult,
@@ -117,10 +117,10 @@ export const ComputerListWindowsTool = Tool.make("computer_list_windows", {
 
 export const ComputerLaunchAppTool = Tool.make("computer_launch_app", {
   description:
-    "Launch a desktop app by executable path, command name, or packaged app id such as Microsoft.WindowsCalculator_8wekyb3d8bbwe!App. The window is not returned directly; call computer_list_windows afterwards and choose the exact window.",
+    "Launch a desktop app. On Windows use an executable path, command name, or packaged app id such as Microsoft.WindowsCalculator_8wekyb3d8bbwe!App. On macOS use an app name such as TextEdit, a bundle id such as com.apple.TextEdit, or a path. The window is not returned directly; call computer_list_windows afterwards and choose the exact window.",
   parameters: Schema.Struct({
     app: Schema.String.annotate({
-      description: "Executable path, command name, or packaged app id.",
+      description: "Executable path, command name, app name, bundle id, or packaged app id.",
     }),
   }),
   success: JsonResult,
@@ -193,7 +193,7 @@ export const ComputerTypeTextTool = Tool.make("computer_type_text", {
 
 export const ComputerPressKeyTool = Tool.make("computer_press_key", {
   description:
-    "Press a key or key chord in the target window, using X11-style names: a, space, Return, Tab, Escape, F5, Control_L+a, Control_L+Shift_L+period, KP_0. Whitespace around + is ignored.",
+    "Press a key or key chord in the target window, using X11-style names: a, space, Return, Tab, Escape, F5, Control_L+a, Control_L+Shift_L+period, KP_0. Whitespace around + is ignored. On macOS, Super_L is Command, so app shortcuts use Super_L+c rather than Control_L+c.",
   parameters: Schema.Struct({
     windowId: WindowId,
     key: Schema.String.annotate({ description: "Key or +-separated chord." }),
@@ -230,7 +230,7 @@ export const ComputerScrollTool = Tool.make("computer_scroll", {
 
 export const ComputerSetValueTool = Tool.make("computer_set_value", {
   description:
-    "Replace the value of an indexed editable element through UI Automation. This is more reliable than typing when the element exposes a value pattern; re-observe afterwards.",
+    "Replace the value of an indexed editable element through the accessibility API. This is more reliable than typing when the element exposes a settable value; re-observe afterwards.",
   parameters: Schema.Struct({
     windowId: WindowId,
     elementIndex: ElementIndex,
@@ -268,7 +268,7 @@ export const ComputerDragTool = Tool.make("computer_drag", {
 
 export const ComputerSecondaryActionTool = Tool.make("computer_secondary_action", {
   description:
-    "Invoke a UI Automation secondary action on an indexed element: invoke, toggle, expand, collapse, select, focus, or scroll up/down/left/right. Use when a plain click is not the correct interaction.",
+    "Invoke an accessibility action on an indexed element: invoke, toggle, expand, collapse, select, focus, or scroll up/down/left/right. macOS also accepts show menu, increment, decrement, and the element's own AX action names. Use when a plain click is not the correct interaction.",
   parameters: Schema.Struct({
     windowId: WindowId,
     elementIndex: ElementIndex,

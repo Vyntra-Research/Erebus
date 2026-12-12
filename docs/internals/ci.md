@@ -9,8 +9,9 @@
 - **Smoke** runs `pnpm test:smoke`, a curated critical-path suite that must pass on Windows and
   Linux.
 - **Build** builds the server, web, and desktop pipelines only when product code changes.
-- **Native** runs Rust formatting, checks, Clippy, and tests only when a native crate changes. The
-  desktop release workflow builds the Windows-only Computer Use runtime.
+- **Native** runs Rust formatting, checks, Clippy, and tests only when a native crate changes.
+  **Native (macOS)** lints and tests the Computer Use runtime's macOS backend. The desktop release
+  workflow builds the Computer Use runtime for Windows and macOS.
 - **CI** is the single aggregator required by branch protection.
 
 The full unit suite is not on the pull-request path. It runs in

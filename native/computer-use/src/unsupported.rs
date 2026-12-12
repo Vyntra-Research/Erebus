@@ -11,7 +11,7 @@ impl ComputerUse {
 
     pub fn dispatch(&mut self, _method: &str, _params: Value) -> Result<Value, ToolError> {
         Err(ToolError::unavailable(
-            "Computer Use is implemented for Windows only. This build has no desktop backend.",
+            "Computer Use is implemented for Windows and macOS only. This build has no desktop backend.",
         ))
     }
 }

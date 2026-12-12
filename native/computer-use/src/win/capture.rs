@@ -1,13 +1,8 @@
 use std::ffi::c_void;
-use std::io::Cursor;
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use image::imageops::FilterType;
-use image::{DynamicImage, ImageFormat, RgbaImage};
 use windows_capture::capture::{Context, GraphicsCaptureApiHandler};
 use windows_capture::frame::Frame;
 use windows_capture::graphics_capture_api::InternalCaptureControl;
@@ -18,21 +13,9 @@ use windows_capture::settings::{
 use windows_capture::window::Window;
 
 use crate::protocol::ToolError;
+use crate::screenshot::Captured;
 
-const MAX_CAPTURE_DIMENSION: u32 = 1600;
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(4);
-
-pub struct Captured {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
-}
-
-pub struct EncodedScreenshot {
-    pub width: u32,
-    pub height: u32,
-    pub base64: String,
-}
 
 struct OneShot {
     sender: mpsc::Sender<Result<Captured, String>>,
@@ -108,46 +91,6 @@ pub fn capture_window(window_id: u64) -> Result<Captured, ToolError> {
             "Windows Graphics Capture did not produce a frame in time. The window may be minimized or protected.",
         )),
     }
-}
-
-pub fn encode_screenshot(captured: Captured) -> Result<EncodedScreenshot, ToolError> {
-    let image =
-        RgbaImage::from_raw(captured.width, captured.height, captured.rgba).ok_or_else(|| {
-            ToolError::new(
-                "capture_failed",
-                "Captured frame had an invalid pixel buffer.",
-            )
-        })?;
-
-    let (width, height) = bounded_size(captured.width, captured.height);
-    let image = if width != captured.width || height != captured.height {
-        image::imageops::resize(&image, width, height, FilterType::Lanczos3)
-    } else {
-        image
-    };
-
-    let mut bytes = Vec::new();
-    DynamicImage::ImageRgba8(image)
-        .write_to(&mut Cursor::new(&mut bytes), ImageFormat::Png)
-        .map_err(|error| ToolError::new("capture_failed", error.to_string()))?;
-
-    Ok(EncodedScreenshot {
-        width,
-        height,
-        base64: BASE64.encode(bytes),
-    })
-}
-
-fn bounded_size(width: u32, height: u32) -> (u32, u32) {
-    let longest = width.max(height);
-    if longest <= MAX_CAPTURE_DIMENSION || longest == 0 {
-        return (width.max(1), height.max(1));
-    }
-    let scale = MAX_CAPTURE_DIMENSION as f64 / longest as f64;
-    (
-        ((width as f64 * scale).round() as u32).max(1),
-        ((height as f64 * scale).round() as u32).max(1),
-    )
 }
 
 #[allow(dead_code)]
