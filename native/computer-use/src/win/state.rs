@@ -1,11 +1,16 @@
 use std::collections::{BTreeMap, HashMap};
 
-use serde::Deserialize;
 use serde_json::{Value, json};
 use uiautomation::UIElement;
 use uiautomation::core::UIAutomation;
 
 use crate::protocol::ToolError;
+use crate::requests::{
+    CaptureMapping, ClickParams, DragParams, GetWindowStateParams, LaunchParams, PressKeyParams,
+    ScrollParams, SecondaryActionParams, SetValueParams, TypeTextParams, WindowParams,
+    normalized_button, parse,
+};
+use crate::screenshot::encode_screenshot;
 use crate::win::{capture, input, uia, windows};
 
 pub struct ComputerUse {
@@ -16,13 +21,6 @@ pub struct ComputerUse {
 
 struct Snapshot {
     elements: Vec<UIElement>,
-}
-
-struct CaptureMapping {
-    origin_x: i32,
-    origin_y: i32,
-    scale_x: f64,
-    scale_y: f64,
 }
 
 impl ComputerUse {
@@ -95,15 +93,15 @@ impl ComputerUse {
         let screenshot = if params.include_screenshot {
             std::thread::sleep(std::time::Duration::from_millis(120));
             let captured = capture::capture_window(params.window_id)?;
-            let encoded = capture::encode_screenshot(captured)?;
+            let encoded = encode_screenshot(captured)?;
             let (origin_x, origin_y, width, height) = windows::window_rect(params.window_id)?;
             let scale_x = width as f64 / encoded.width as f64;
             let scale_y = height as f64 / encoded.height as f64;
             self.captures.insert(
                 params.window_id,
                 CaptureMapping {
-                    origin_x,
-                    origin_y,
+                    origin_x: origin_x as f64,
+                    origin_y: origin_y as f64,
                     scale_x,
                     scale_y,
                 },
@@ -258,17 +256,6 @@ impl ComputerUse {
     }
 }
 
-fn parse<T>(params: Value) -> Result<T, ToolError>
-where
-    T: for<'de> Deserialize<'de>,
-{
-    serde_json::from_value(params).map_err(|error| ToolError::invalid(error.to_string()))
-}
-
-fn default_true() -> bool {
-    true
-}
-
 fn window_json(window: &windows::WindowInfo) -> Value {
     json!({
         "id": window.id,
@@ -280,99 +267,6 @@ fn window_json(window: &windows::WindowInfo) -> Value {
 }
 
 fn map_point(mapping: &CaptureMapping, x: f64, y: f64) -> (i32, i32) {
-    (
-        (mapping.origin_x as f64 + x * mapping.scale_x).round() as i32,
-        (mapping.origin_y as f64 + y * mapping.scale_y).round() as i32,
-    )
-}
-
-fn normalized_button(button: Option<&str>) -> String {
-    match button.unwrap_or("left").to_ascii_lowercase().as_str() {
-        "right" | "r" => "right".to_string(),
-        "middle" | "m" => "middle".to_string(),
-        _ => "left".to_string(),
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LaunchParams {
-    app: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WindowParams {
-    window_id: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GetWindowStateParams {
-    window_id: u64,
-    #[serde(default = "default_true")]
-    include_screenshot: bool,
-    #[serde(default)]
-    include_text: bool,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ClickParams {
-    window_id: u64,
-    element_index: Option<u32>,
-    x: Option<f64>,
-    y: Option<f64>,
-    mouse_button: Option<String>,
-    click_count: Option<u32>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TypeTextParams {
-    window_id: u64,
-    text: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct PressKeyParams {
-    window_id: u64,
-    key: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ScrollParams {
-    window_id: u64,
-    x: Option<f64>,
-    y: Option<f64>,
-    scroll_x: i32,
-    scroll_y: i32,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SetValueParams {
-    window_id: u64,
-    element_index: u32,
-    value: String,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct DragParams {
-    window_id: u64,
-    from_x: f64,
-    from_y: f64,
-    to_x: f64,
-    to_y: f64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SecondaryActionParams {
-    window_id: u64,
-    element_index: u32,
-    action: String,
+    let (x, y) = mapping.map(x, y);
+    (x.round() as i32, y.round() as i32)
 }

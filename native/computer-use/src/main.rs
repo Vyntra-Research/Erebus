@@ -1,9 +1,17 @@
 mod protocol;
 
+#[cfg(any(windows, target_os = "macos"))]
+mod requests;
+#[cfg(any(windows, target_os = "macos"))]
+mod screenshot;
+
 #[cfg(windows)]
 mod win;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod mac;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod unsupported;
 
 use std::io::{self, BufRead, Write};
@@ -13,13 +21,27 @@ use protocol::{Request, error_response, ok_response};
 #[cfg(windows)]
 use win::ComputerUse;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+use mac::ComputerUse;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 use unsupported::ComputerUse;
 
 fn main() {
     #[cfg(windows)]
-    win::init_process();
+    {
+        win::init_process();
+        serve();
+    }
 
+    #[cfg(target_os = "macos")]
+    mac::run(serve);
+
+    #[cfg(not(any(windows, target_os = "macos")))]
+    serve();
+}
+
+fn serve() {
     let mut dispatcher = ComputerUse::new();
     let stdin = io::stdin();
     let mut stdout = io::stdout();

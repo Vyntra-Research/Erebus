@@ -2023,7 +2023,7 @@ export const stageComputerUse = Effect.fn("stageComputerUse")(function* (input: 
   readonly arch: typeof BuildArch.Type;
   readonly verbose: boolean;
 }) {
-  if (input.platform !== "win") return;
+  if (input.platform !== "win" && input.platform !== "mac") return;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const manifestPath = path.join(input.repoRoot, "native/computer-use/Cargo.toml");
@@ -2086,6 +2086,9 @@ export const stageComputerUse = Effect.fn("stageComputerUse")(function* (input: 
       ChildProcess.make("lipo", ["-create", ...builtBinaries, "-output", destinationPath]),
       { label: "lipo computer use universal binary", verbose: input.verbose },
     );
+  }
+  if (input.platform !== "win") {
+    yield* fs.chmod(destinationPath, 0o755);
   }
 });
 

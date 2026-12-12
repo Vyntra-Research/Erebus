@@ -7,6 +7,7 @@ use uiautomation::types::{ControlType, Handle, ScrollAmount};
 use uiautomation::{UIElement, UITreeWalker};
 
 use crate::protocol::ToolError;
+use crate::requests::{sanitize, truncate};
 use crate::win::input;
 
 const MAX_NODES: usize = 1500;
@@ -153,19 +154,6 @@ fn describe(element: &UIElement) -> String {
         ));
     }
     line
-}
-
-fn sanitize(value: &str) -> String {
-    value.replace(['\r', '\n', '\t'], " ").replace('"', "'")
-}
-
-fn truncate(value: &str, limit: usize) -> String {
-    if value.chars().count() <= limit {
-        return value.to_string();
-    }
-    let mut truncated: String = value.chars().take(limit).collect();
-    truncated.push('…');
-    truncated
 }
 
 pub fn click_element(element: &UIElement, button: &str, count: u32) -> Result<(), ToolError> {
