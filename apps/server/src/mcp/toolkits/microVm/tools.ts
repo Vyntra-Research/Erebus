@@ -21,10 +21,19 @@ const optional = <S extends Schema.Top>(schema: S) => Schema.optionalKey(schema)
 const dependencies = [McpInvocationContext.McpInvocationContext, ServerConfig.ServerConfig];
 const desktopDependencies = [...dependencies, PreviewAutomationBroker.PreviewAutomationBroker];
 
+/**
+ * MCP clients such as Claude Code require an object schema at the top level of
+ * every tool input and reject the whole tools/list response otherwise. Keep
+ * inputs as one flat object: no empty `Schema.Struct({})` and no top-level union.
+ */
+const NoInput = Schema.Record(Schema.String, Schema.Never).annotate({
+  description: "No input is required.",
+});
+
 export const MicroVmListTool = Tool.make("microvm_list", {
   description:
     "List persistent Microsandbox microVMs managed by Erebus, including their state, resource limits, owner thread or project, and disk use. These environments survive agent and Erebus restarts until removed, and all Erebus agents can access them.",
-  parameters: Schema.Struct({}),
+  parameters: NoInput,
   success: Schema.Struct({ sandboxes: Schema.Array(MicroVmInfo), home: Schema.String }),
   failure: MicroVmError,
   dependencies,
@@ -49,11 +58,10 @@ export const MicroVmCreateTool = Tool.make("microvm_create", {
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true);
 
-const MicroVmDesktopActionInput = Schema.Union([
-  Schema.Struct({ name: Schema.String, action: Schema.Literal("status") }),
-  Schema.Struct({ name: Schema.String, action: Schema.Literal("open") }),
-  Schema.Struct({ name: Schema.String, action: Schema.Literal("restart") }),
-]);
+const MicroVmDesktopActionInput = Schema.Struct({
+  name: Schema.String,
+  action: Schema.Literals(["status", "open", "restart"]),
+});
 export type MicroVmDesktopActionInput = typeof MicroVmDesktopActionInput.Type;
 
 export const MicroVmDesktopTool = Tool.make("microvm_desktop", {
@@ -176,16 +184,14 @@ export const MicroVmExecTool = Tool.make("microvm_exec", {
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, true);
 
-const MicroVmJobInput = Schema.Union([
-  Schema.Struct({ name: Schema.String, action: Schema.Literal("list") }),
-  Schema.Struct({
-    name: Schema.String,
-    action: Schema.Literal("logs"),
-    jobId: Schema.String,
-    tail: optional(Schema.Int),
+const MicroVmJobInput = Schema.Struct({
+  name: Schema.String,
+  action: Schema.Literals(["list", "logs", "stop"]),
+  jobId: optional(Schema.String).annotate({
+    description: "Job id returned by microvm_exec. Required for logs and stop.",
   }),
-  Schema.Struct({ name: Schema.String, action: Schema.Literal("stop"), jobId: Schema.String }),
-]);
+  tail: optional(Schema.Int).annotate({ description: "Last log entries to return for logs." }),
+});
 export type MicroVmJobInput = typeof MicroVmJobInput.Type;
 
 export const MicroVmJobTool = Tool.make("microvm_job", {

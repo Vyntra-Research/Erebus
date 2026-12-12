@@ -87,10 +87,19 @@ export const ComputerSnapshotTool = Tool.make("computer_get_window_state", {
   .annotate(Tool.Idempotent, false)
   .annotate(Tool.OpenWorld, false);
 
+/**
+ * Tools without input still need an object schema at the top level: Claude Code
+ * rejects the whole tools/list response when one tool's schema is not an object,
+ * and `Schema.Struct({})` encodes as `anyOf: [object, array]`.
+ */
+const NoInput = Schema.Record(Schema.String, Schema.Never).annotate({
+  description: "No input is required.",
+});
+
 export const ComputerListAppsTool = Tool.make("computer_list_apps", {
   description:
     "List running desktop applications and their targetable windows, grouped by executable. Start here, then keep the exact returned window id. Never invent or reconstruct a window id.",
-  parameters: Schema.Struct({}),
+  parameters: NoInput,
   success: JsonResult,
   failure: ComputerUseToolError,
   dependencies,
@@ -104,7 +113,7 @@ export const ComputerListAppsTool = Tool.make("computer_list_apps", {
 export const ComputerListWindowsTool = Tool.make("computer_list_windows", {
   description:
     "List open targetable windows with their window id, app, title, and foreground state. Use computer_list_apps when you need grouping by application.",
-  parameters: Schema.Struct({}),
+  parameters: NoInput,
   success: JsonResult,
   failure: ComputerUseToolError,
   dependencies,

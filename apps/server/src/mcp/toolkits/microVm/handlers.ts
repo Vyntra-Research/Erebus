@@ -129,13 +129,20 @@ const handlers = {
     const config = yield* ServerConfig.ServerConfig;
     const runtime = yield* MicroVmRuntime.make(config.stateDir);
     if (input.action === "list") return yield* runtime.jobs(input.name);
-    if (input.action === "stop") {
-      yield* runtime.stopJob(input.name, input.jobId);
-      return { stopped: true, jobId: input.jobId };
+    const jobId = input.jobId;
+    if (jobId === undefined) {
+      return yield* new MicroVmError({
+        operation: "job",
+        detail: `jobId is required for action ${input.action}.`,
+      });
     }
-    const entries = yield* runtime.jobLogs(input.name, input.jobId, input.tail);
+    if (input.action === "stop") {
+      yield* runtime.stopJob(input.name, jobId);
+      return { stopped: true, jobId };
+    }
+    const entries = yield* runtime.jobLogs(input.name, jobId, input.tail);
     return {
-      jobId: input.jobId,
+      jobId,
       entries: entries.map((entry) => ({
         timestamp: entry.timestamp,
         source: entry.source,
