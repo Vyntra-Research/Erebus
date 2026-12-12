@@ -43,6 +43,10 @@ const decodeArgosPluginManifest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(ArgosPluginManifest),
 );
 
+const decodeClaudePluginManifest = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ name: Schema.String })),
+);
+
 it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
   it("adds only the Argos MCP and technical skill to OpenCode config", () => {
     const first = addManagedArgosToOpenCodeConfig(
@@ -117,9 +121,9 @@ it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
       expect(pluginRoot).toBe(
         path.join(stateDir, "managed", "argos-claude-plugin", runtime.version),
       );
-      const manifest = JSON.parse(
+      const manifest = yield* decodeClaudePluginManifest(
         yield* fileSystem.readFileString(path.join(pluginRoot, ".claude-plugin", "plugin.json")),
-      ) as { readonly name?: unknown };
+      );
       expect(manifest.name).toBe("argos");
       expect(yield* fileSystem.exists(path.join(pluginRoot, "skills", "argos", "SKILL.md"))).toBe(
         true,
