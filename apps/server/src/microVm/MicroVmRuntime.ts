@@ -721,7 +721,7 @@ const clearStaleRuntimePid = (home: string, name: string): void => {
   if (!NodeFS.existsSync(databasePath)) return;
   const database = new NodeSqlite.DatabaseSync(databasePath);
   try {
-    database.exec("PRAGMA busy_timeout = 5000");
+    database.exec("PRAGMA busy_timeout = 1000");
     database
       .prepare(
         `UPDATE run SET pid = NULL
