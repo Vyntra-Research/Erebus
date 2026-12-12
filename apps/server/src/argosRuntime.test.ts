@@ -12,8 +12,10 @@ import * as Tar from "tar";
 
 import {
   addManagedArgosToOpenCodeConfig,
+  installManagedArgosForClaude,
   installManagedArgosForCodex,
   installManagedArgosForOpenCode,
+  managedArgosClaudeMcpServer,
   refreshManagedArgosRuntime,
   resolveManagedArgosRuntime,
 } from "./argosRuntime.ts";
@@ -94,6 +96,51 @@ it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
 
       expect(runtime.skillRoot).toBe(path.join(runtime.pluginRoot, "skills", "argos"));
       expect(yield* fileSystem.exists(path.join(runtime.skillRoot, "SKILL.md"))).toBe(true);
+    }),
+  );
+
+  it.effect("prepares the Argos skill as a Claude plugin without its node MCP declaration", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "erebus-claude-argos-",
+      });
+      const offline = {
+        now: () => Date.UTC(2026, 10, 23),
+        fetch: (() =>
+          Promise.reject(new Error("offline fixture"))) as unknown as typeof globalThis.fetch,
+      };
+      const runtime = yield* installManagedArgosForClaude(stateDir, offline);
+      const pluginRoot = runtime.claudePluginRoot;
+
+      expect(pluginRoot).toBe(
+        path.join(stateDir, "managed", "argos-claude-plugin", runtime.version),
+      );
+      const manifest = JSON.parse(
+        yield* fileSystem.readFileString(path.join(pluginRoot, ".claude-plugin", "plugin.json")),
+      ) as { readonly name?: unknown };
+      expect(manifest.name).toBe("argos");
+      expect(yield* fileSystem.exists(path.join(pluginRoot, "skills", "argos", "SKILL.md"))).toBe(
+        true,
+      );
+      // The plugin's own server declaration runs `node`, which the host may not
+      // have; Erebus registers the server itself.
+      expect(yield* fileSystem.exists(path.join(pluginRoot, ".mcp.json"))).toBe(false);
+      expect(managedArgosClaudeMcpServer(runtime)).toEqual({
+        type: "stdio",
+        command: process.execPath,
+        args: [runtime.mcpPath],
+        env: { ELECTRON_RUN_AS_NODE: "1" },
+      });
+
+      // A damaged copy is rebuilt on the next session start.
+      yield* fileSystem.remove(path.join(pluginRoot, "skills"), { recursive: true });
+      const repaired = yield* installManagedArgosForClaude(stateDir, offline);
+      expect(repaired.claudePluginRoot).toBe(pluginRoot);
+      expect(yield* fileSystem.exists(path.join(pluginRoot, "skills", "argos", "SKILL.md"))).toBe(
+        true,
+      );
     }),
   );
 

@@ -75,6 +75,19 @@ export interface ManagedArgosOpenCodeRuntime extends ManagedArgosRuntime {
   readonly skillRoot: string;
 }
 
+export interface ManagedArgosClaudeRuntime extends ManagedArgosRuntime {
+  /** A Claude Code plugin with the Argos skill and command, without its MCP declaration. */
+  readonly claudePluginRoot: string;
+}
+
+/** The stdio entry Claude Code uses to start the managed Argos MCP server. */
+export interface ManagedArgosClaudeMcpServer {
+  readonly type: "stdio";
+  readonly command: string;
+  readonly args: Array<string>;
+  readonly env: Record<string, string>;
+}
+
 export interface ManagedArgosUpdateStatus {
   readonly version: string;
   readonly latestVersion: string;
@@ -689,21 +702,33 @@ async function pruneOwnedRuntimeVersions(
   }
 }
 
+/**
+ * Refreshes the Argos runtime kept under the Erebus state directory, falling
+ * back to the installed or bundled version when the update cannot complete.
+ */
+const refreshStateDirArgosRuntime = Effect.fn("ArgosRuntime.refreshStateDir")(function* (
+  stateDir: string,
+  options: ManagedArgosOptions,
+) {
+  const managedRuntimeRoot = NodePath.resolve(
+    options.managedRuntimeRoot ?? NodePath.join(stateDir, "managed", "argos-runtime"),
+  );
+  defaultManagedRuntimeRoot = managedRuntimeRoot;
+  const runtime = yield* refreshManagedArgosRuntime(managedRuntimeRoot, {
+    ...options,
+    managedRuntimeRoot,
+  }).pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning(error.detail, { operation: error.operation, cause: error.cause }),
+    ),
+    Effect.catch(() => resolveManagedArgosRuntime(managedRuntimeRoot)),
+  );
+  return { runtime, managedRuntimeRoot };
+});
+
 export const installManagedArgosForOpenCode = Effect.fn("ArgosRuntime.installForOpenCode")(
   function* (stateDir: string, options: ManagedArgosOptions = {}) {
-    const managedRuntimeRoot = NodePath.resolve(
-      options.managedRuntimeRoot ?? NodePath.join(stateDir, "managed", "argos-runtime"),
-    );
-    defaultManagedRuntimeRoot = managedRuntimeRoot;
-    const runtime = yield* refreshManagedArgosRuntime(managedRuntimeRoot, {
-      ...options,
-      managedRuntimeRoot,
-    }).pipe(
-      Effect.tapError((error) =>
-        Effect.logWarning(error.detail, { operation: error.operation, cause: error.cause }),
-      ),
-      Effect.catch(() => resolveManagedArgosRuntime(managedRuntimeRoot)),
-    );
+    const { runtime, managedRuntimeRoot } = yield* refreshStateDirArgosRuntime(stateDir, options);
 
     return yield* Effect.tryPromise({
       try: async (): Promise<ManagedArgosOpenCodeRuntime> => {
@@ -724,6 +749,104 @@ export const installManagedArgosForOpenCode = Effect.fn("ArgosRuntime.installFor
     });
   },
 );
+
+/**
+ * Claude Code entries copied from the Argos plugin. The plugin's `.mcp.json`
+ * is left out on purpose: it starts the server with a `node` binary the host
+ * may not have, and Erebus already registers the server itself through
+ * {@link managedArgosClaudeMcpServer}.
+ */
+const ARGOS_CLAUDE_PLUGIN_ENTRIES = [
+  ".claude-plugin",
+  "commands",
+  NodePath.join("skills", "argos"),
+] as const;
+
+async function materializeArgosClaudePlugin(
+  runtime: ManagedArgosRuntime,
+  versionsRoot: string,
+): Promise<string> {
+  const pluginRoot = NodePath.join(versionsRoot, runtime.version);
+  const markerPath = NodePath.join(pluginRoot, ".erebus-managed.json");
+  const marker = await NodeFSP.readFile(markerPath, "utf8")
+    .then((value) => JSON.parse(value) as ErebusManagedArgosMarker)
+    .catch(() => null);
+  const markerMatches =
+    marker?.owner === "Erebus" &&
+    marker.version === runtime.version &&
+    marker.sourceRevision === runtime.version;
+  const filesExist = markerMatches
+    ? await Promise.all([
+        NodeFSP.access(NodePath.join(pluginRoot, ".claude-plugin", "plugin.json")),
+        NodeFSP.access(NodePath.join(pluginRoot, "skills", "argos", "SKILL.md")),
+      ])
+        .then(() => true)
+        .catch(() => false)
+    : false;
+
+  if (!filesExist) {
+    await NodeFSP.rm(pluginRoot, { recursive: true, force: true });
+    for (const entry of ARGOS_CLAUDE_PLUGIN_ENTRIES) {
+      const source = NodePath.join(runtime.pluginRoot, entry);
+      const exists = await NodeFSP.access(source)
+        .then(() => true)
+        .catch(() => false);
+      if (exists) await copyFilesystemTree(source, NodePath.join(pluginRoot, entry));
+    }
+    await NodeFSP.access(NodePath.join(pluginRoot, ".claude-plugin", "plugin.json"));
+    await NodeFSP.access(NodePath.join(pluginRoot, "skills", "argos", "SKILL.md"));
+    await NodeFSP.writeFile(
+      markerPath,
+      `${JSON.stringify(
+        { owner: "Erebus", version: runtime.version, sourceRevision: runtime.version },
+        null,
+        2,
+      )}\n`,
+      "utf8",
+    );
+  }
+
+  await pruneOwnedPluginVersions(versionsRoot, runtime.version);
+  return pluginRoot;
+}
+
+export function managedArgosClaudeMcpServer(
+  runtime: Pick<ManagedArgosRuntime, "mcpPath">,
+): ManagedArgosClaudeMcpServer {
+  return {
+    type: "stdio",
+    command: process.execPath,
+    args: [runtime.mcpPath],
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  };
+}
+
+export const installManagedArgosForClaude = Effect.fn("ArgosRuntime.installForClaude")(function* (
+  stateDir: string,
+  options: ManagedArgosOptions = {},
+) {
+  const { runtime, managedRuntimeRoot } = yield* refreshStateDirArgosRuntime(stateDir, options);
+
+  return yield* Effect.tryPromise({
+    try: async (): Promise<ManagedArgosClaudeRuntime> => {
+      await pruneOwnedRuntimeVersions(
+        NodePath.join(managedRuntimeRoot, "packages"),
+        runtime.version,
+      );
+      const claudePluginRoot = await materializeArgosClaudePlugin(
+        runtime,
+        NodePath.join(stateDir, "managed", "argos-claude-plugin"),
+      );
+      return { ...runtime, claudePluginRoot };
+    },
+    catch: (cause) =>
+      new ArgosRuntimeError({
+        operation: "install",
+        detail: "Erebus could not prepare Argos for Claude.",
+        cause,
+      }),
+  });
+});
 
 export const installManagedArgosForCodex = Effect.fn("ArgosRuntime.installForCodex")(function* (
   codexHome: string,
