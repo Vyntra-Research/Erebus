@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-beta.63 - 2026-12-12
+
+### Added
+
+- Claude is a supported provider. Install Claude Code, sign in to an isolated Erebus Claude profile with `claude auth login`, and use Claude with Erebus research skills, MCP tools, harness instructions, co-agents, and swarms. Erebus never runs, captures, or stores a Claude.ai sign-in.
+
+### Changed
+
+- Claude sessions disable Claude Code hooks and use only the MCP servers Erebus passes, so an untrusted target cannot run project hooks or MCP servers. Claude.ai connectors stay off by default. Provider status accepts API key, Bedrock, and Vertex environment credentials without a Claude.ai login.
+
 ## 2.0.0-beta.62 - 2026-12-11
 
 ### Fixed
