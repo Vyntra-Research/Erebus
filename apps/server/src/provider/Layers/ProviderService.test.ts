@@ -2587,7 +2587,7 @@ describe("agent browser access", () => {
         issued.map((request) => request.threadId),
         [threadId],
       );
-      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["preview"]);
+      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["preview", "microVmComputer"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2617,7 +2617,7 @@ describe("agent browser access", () => {
         runtime,
       );
 
-      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["web"]);
+      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["web", "microVmComputer"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2665,7 +2665,7 @@ describe("agent browser access", () => {
         childIssued.map((request) => request.threadId),
         [childThreadId],
       );
-      assert.deepEqual(Array.from(childIssued[0]?.capabilities ?? []), ["web"]);
+      assert.deepEqual(Array.from(childIssued[0]?.capabilities ?? []), ["web", "microVmComputer"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2677,7 +2677,10 @@ describe("agent browser access", () => {
       });
 
       assert.equal(issued.length, 1);
-      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["researchFallback"]);
+      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), [
+        "microVmComputer",
+        "researchFallback",
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2687,7 +2690,33 @@ describe("agent browser access", () => {
         threadId: "provider-thread-existing",
       });
 
-      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["preview", "researchFallback"]);
+      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), [
+        "preview",
+        "microVmComputer",
+        "researchFallback",
+      ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  // The test config has no host Computer Use runtime, as on macOS and Linux.
+  it.effect("grants microVM Computer Use without the host Computer Use runtime", () =>
+    Effect.gen(function* () {
+      const issued = yield* startSessionWith(true, asThreadId("thread-microvm-computer"));
+
+      const capabilities = issued[0]?.capabilities ?? new Set();
+      assert.equal(capabilities.has("microVmComputer"), true);
+      assert.equal(capabilities.has("computer"), false);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("withholds microVM Computer Use when Computer Use is switched off", () =>
+    Effect.gen(function* () {
+      vi.stubEnv("EREBUS_COMPUTER_USE", "0");
+      const issued = yield* startSessionWith(true, asThreadId("thread-computer-use-off")).pipe(
+        Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+      );
+
+      assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["preview"]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2701,7 +2730,10 @@ describe("agent browser access", () => {
           { threadId: "original-provider-thread" },
           { erebusResearchNativeTools: true, erebusNativeControlVersion: 3 },
         );
-        assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["researchFallback"]);
+        assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), [
+          "microVmComputer",
+          "researchFallback",
+        ]);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2725,7 +2757,10 @@ describe("agent browser access", () => {
         { threadId: "stale-provider-thread" },
         { ...marker, erebusNativeControlFingerprint: "obsolete-contract" },
       );
-      assert.deepEqual(Array.from(stale[0]?.capabilities ?? []), ["researchFallback"]);
+      assert.deepEqual(Array.from(stale[0]?.capabilities ?? []), [
+        "microVmComputer",
+        "researchFallback",
+      ]);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
@@ -2740,7 +2775,10 @@ describe("agent browser access", () => {
           { erebusResearchNativeTools: true, erebusNativeControlVersion: 3, cwd: process.cwd() },
           true,
         );
-        assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), ["researchFallback"]);
+        assert.deepEqual(Array.from(issued[0]?.capabilities ?? []), [
+          "microVmComputer",
+          "researchFallback",
+        ]);
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 });
