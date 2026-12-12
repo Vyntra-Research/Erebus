@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.64 - 2026-12-12
+
+### Added
+
+- Host Computer Use works on macOS. The runtime lists and activates windows through CoreGraphics and NSWorkspace, reads the Accessibility tree, captures windows with ScreenCaptureKit, and sends mouse, keyboard, and scroll input through Quartz, so the same `computer_*` tools work without server changes. Grant Erebus Accessibility and Screen & System Audio Recording; window screenshots need macOS 14 or newer. Native (macOS) CI now lints and tests the runtime, and the macOS disk image bundles it.
+
 ## 2.0.0-beta.63 - 2026-12-12
 
 ### Added
