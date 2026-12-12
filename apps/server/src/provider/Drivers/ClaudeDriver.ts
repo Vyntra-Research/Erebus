@@ -29,6 +29,8 @@ import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { CoagentToolController } from "../../coagents/Services/CoagentToolController.ts";
+import { installManagedArgosForClaude, managedArgosClaudeMcpServer } from "../../argosRuntime.ts";
+import { MANAGED_ARGOS_MCP_SERVER_NAME } from "../../argosToolPolicy.ts";
 import { materializeManagedErebusClaudePlugin } from "../../research/researchSkills.ts";
 import { ResearchToolController } from "../../research/Services/ResearchToolController.ts";
 import { resolveAgentPersonaDeveloperInstructions } from "../AgentPersona.ts";
@@ -164,6 +166,22 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
             Effect.mapError((cause) => driverError(cause.message)(cause)),
           )
         : undefined;
+      // Argos is optional for Claude: a runtime that cannot be prepared leaves
+      // the session without graph memory instead of disabling the provider.
+      const managedArgos = enabled
+        ? yield* installManagedArgosForClaude(stateDir).pipe(
+            Effect.tapError((error) =>
+              Effect.logWarning("Claude sessions will start without Argos.", {
+                detail: error.detail,
+                cause: error.cause,
+              }),
+            ),
+            Effect.orElseSucceed(() => undefined),
+          )
+        : undefined;
+      const pluginPaths = [erebusPluginPath, managedArgos?.claudePluginRoot].filter(
+        (pluginPath): pluginPath is string => pluginPath !== undefined,
+      );
       const maintenanceCapabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnv,
@@ -180,7 +198,14 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         instanceId,
         environment: processEnv,
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
-        ...(erebusPluginPath ? { pluginPaths: [erebusPluginPath] } : {}),
+        ...(pluginPaths.length > 0 ? { pluginPaths } : {}),
+        ...(managedArgos
+          ? {
+              mcpServers: {
+                [MANAGED_ARGOS_MCP_SERVER_NAME]: managedArgosClaudeMcpServer(managedArgos),
+              },
+            }
+          : {}),
         ...(researchToolController ? { researchToolController } : {}),
         ...(coagentToolController ? { coagentToolController } : {}),
         getAgentPersonaDeveloperInstructions: () =>

@@ -434,6 +434,93 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
+  it.effect("starts local MCP servers next to the Erebus servers", () => {
+    const argos = {
+      type: "stdio" as const,
+      command: "/opt/erebus/node",
+      args: ["/opt/erebus/argos/dist/mcp.js"],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    };
+    const withoutSession = makeHarness({ adapterOptions: { mcpServers: { argos } } });
+    const withSession = makeHarness({ adapterOptions: { mcpServers: { argos } } });
+    const start = Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      yield* adapter.startSession({
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+      });
+    });
+    return Effect.gen(function* () {
+      yield* start.pipe(Effect.provide(withoutSession.layer));
+      assert.deepEqual(withoutSession.getLastCreateQueryInput()?.options.mcpServers, { argos });
+
+      McpProviderSession.setMcpProviderSession({
+        environmentId: EnvironmentId.make("environment-claude"),
+        threadId: THREAD_ID,
+        providerSessionId: "provider-session-claude",
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        endpoint: "http://127.0.0.1:3773/mcp",
+        previewEnabled: true,
+        authorizationHeader: "Bearer test-token",
+      });
+      yield* start.pipe(Effect.provide(withSession.layer));
+      assert.deepEqual(withSession.getLastCreateQueryInput()?.options.mcpServers, {
+        argos,
+        "t3-code": {
+          type: "http",
+          url: "http://127.0.0.1:3773/mcp",
+          headers: { Authorization: "Bearer test-token" },
+        },
+      });
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => McpProviderSession.clearMcpProviderSession(THREAD_ID))),
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+    );
+  });
+
+  it.effect("limits read-only threads to the Argos read tools without prompting", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      const session = yield* adapter.startSession({
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "read-only",
+      });
+      yield* Stream.take(adapter.streamEvents, 3).pipe(Stream.runDrain);
+      yield* adapter.sendTurn({
+        threadId: session.threadId,
+        input: "explore",
+        attachments: [],
+      });
+      yield* Stream.take(adapter.streamEvents, 1).pipe(Stream.runDrain);
+
+      const canUseTool = harness.getLastCreateQueryInput()?.options.canUseTool;
+      assert.equal(typeof canUseTool, "function");
+      if (!canUseTool) {
+        return;
+      }
+      const decide = (toolName: string) =>
+        Effect.promise(
+          () =>
+            canUseTool(
+              toolName,
+              { query: "sink" },
+              { signal: new AbortController().signal, toolUseID: `tool-${toolName}` },
+            ) as Promise<PermissionResult>,
+        );
+
+      const read = yield* decide("mcp__argos__argos_search");
+      assert.equal(read.behavior, "allow");
+      const write = yield* decide("mcp__argos__argos_create_node");
+      assert.equal(write.behavior, "deny");
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("derives bypass permission mode from full-access runtime policy", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
