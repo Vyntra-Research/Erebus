@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.62 - 2026-12-11
+
+### Fixed
+
+- Agents can observe and drive a desktop microVM on macOS and Linux. MicroVM Computer Use now has its own MCP capability instead of requiring the Windows-only host Computer Use runtime; `EREBUS_COMPUTER_USE=0` still disables both.
+
 ## 2.0.0-beta.61 - 2026-12-11
 
 ### Added
