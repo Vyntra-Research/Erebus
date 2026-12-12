@@ -329,6 +329,7 @@ it.layer(ClaudeTextGenerationTestLayer)("ClaudeTextGeneration", (it) => {
     withFakeClaudeEnv(
       {
         output: JSON.stringify({ structured_output: { title: "Short title" } }),
+        argsMustContain: "--strict-mcp-config",
         argsMustNotContain: "--tools",
       },
       (textGeneration) =>
