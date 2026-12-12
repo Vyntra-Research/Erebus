@@ -4,9 +4,9 @@
 [![CI](https://github.com/Vyntra-Research/Erebus/actions/workflows/ci.yml/badge.svg)](https://github.com/Vyntra-Research/Erebus/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-GPL--3.0--or--later-blue.svg)](./LICENSE)
 
-Erebus is a local desktop harness for long-running offensive security research with Codex and OpenCode. It keeps research context durable, coordinates parallel work, manages provider sessions, and gives finished findings an independent technical review.
+Erebus is a local desktop harness for long-running offensive security research with Codex, OpenCode, and Claude. It keeps research context durable, coordinates parallel work, manages provider sessions, and gives finished findings an independent technical review.
 
-The current release runs on Windows and x64 Linux. Apple Silicon Macs can use the unsigned arm64 disk image published with beta releases or build from source. Codex and OpenCode are supported providers.
+The current release runs on Windows and x64 Linux. Apple Silicon Macs can use the unsigned arm64 disk image published with beta releases or build from source. Codex, OpenCode, and Claude are supported providers.
 
 <p align="center">
   <img src="./docs/assets/erebus-wallpaper-dither.jpg" alt="Erebus with a dark wallpaper and dither effect" width="49%">

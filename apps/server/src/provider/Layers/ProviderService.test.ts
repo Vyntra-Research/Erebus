@@ -2428,6 +2428,14 @@ describe("agent browser access", () => {
     );
     assert.equal(
       needsResearchMcpFallback({
+        provider: ProviderDriverKind.make("claudeAgent"),
+        resumeCursor: undefined,
+        hasNativeResearchTools: false,
+      }),
+      true,
+    );
+    assert.equal(
+      needsResearchMcpFallback({
         provider: CODEX_DRIVER,
         resumeCursor: { threadId: "imported" },
         hasNativeResearchTools: false,

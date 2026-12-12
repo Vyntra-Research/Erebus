@@ -203,7 +203,8 @@ export function needsResearchMcpFallback(input: {
   readonly resumeCursor: unknown | undefined;
   readonly hasNativeResearchTools: boolean;
 }): boolean {
-  if (input.provider === "opencode") return true;
+  // OpenCode and Claude reach Erebus control tools only through MCP.
+  if (input.provider === "opencode" || input.provider === "claudeAgent") return true;
   return (
     input.provider === "codex" && input.resumeCursor !== undefined && !input.hasNativeResearchTools
   );
@@ -310,7 +311,7 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       const webEnabled = yield* webToolsEnabled;
       const computerUseAllowed = process.env.EREBUS_COMPUTER_USE !== "0";
       const computerEnabled = serverConfig.computerUsePath !== undefined && computerUseAllowed;
-      // OpenCode receives Erebus control through MCP. Codex accepts dynamic
+      // OpenCode and Claude receive Erebus control through MCP. Codex accepts dynamic
       // tools only on thread/start, so an older resumed Codex thread also needs
       // the authenticated fallback when it predates the current toolset.
       const researchFallbackEnabled = needsResearchMcpFallback(input);

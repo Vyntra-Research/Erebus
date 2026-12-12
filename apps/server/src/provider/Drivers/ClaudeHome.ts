@@ -6,6 +6,34 @@ import * as Path from "effect/Path";
 
 import { expandHomePath } from "../../pathExpansion.ts";
 
+/**
+ * Erebus owns its provider homes. A blank `homePath` means the isolated
+ * `CLAUDE_CONFIG_DIR` under the Erebus state directory, never the user's own
+ * `~/.claude`, so personal hooks, memory, and history stay out of Erebus
+ * sessions. Claude Code keys its macOS Keychain entry to this directory too, so
+ * the user signs in once for it with `claude auth login`.
+ */
+export function withErebusClaudeHome<Config extends Pick<ClaudeSettings, "homePath">>(
+  config: Config,
+  input: { readonly path: Path.Path; readonly stateDir: string },
+): Config {
+  if (config.homePath.trim().length > 0) return config;
+  return { ...config, homePath: input.path.join(input.stateDir, "providers", "claude") };
+}
+
+/**
+ * A Claude.ai sign-in brings the account's claude.ai connectors (mail, drive,
+ * calendar, ...) into every Claude Code session. An Erebus agent reads
+ * untrusted target content, so those connectors stay off unless the instance
+ * environment, or the environment Erebus was started with, enables them.
+ */
+export function withClaudeAiConnectorsOff(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    ...environment,
+    ENABLE_CLAUDEAI_MCP_SERVERS: environment.ENABLE_CLAUDEAI_MCP_SERVERS ?? "false",
+  };
+}
+
 export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,
 ): Effect.fn.Return<string, never, Path.Path> {

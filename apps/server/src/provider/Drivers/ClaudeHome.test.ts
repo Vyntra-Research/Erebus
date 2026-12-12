@@ -10,6 +10,8 @@ import {
   makeClaudeContinuationGroupKey,
   makeClaudeEnvironment,
   resolveClaudeHomePath,
+  withClaudeAiConnectorsOff,
+  withErebusClaudeHome,
 } from "./ClaudeHome.ts";
 
 it.layer(NodeServices.layer)("ClaudeHome", (it) => {
@@ -38,6 +40,34 @@ it.layer(NodeServices.layer)("ClaudeHome", (it) => {
         );
       }),
     );
+
+    it.effect("defaults a blank home to the isolated Erebus Claude profile", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const stateDir = path.join(NodeOS.tmpdir(), "erebus-state");
+        const isolated = withErebusClaudeHome({ homePath: "" }, { path, stateDir });
+
+        expect(isolated.homePath).toBe(path.join(stateDir, "providers", "claude"));
+        expect((yield* makeClaudeEnvironment(isolated)).CLAUDE_CONFIG_DIR).toBe(
+          path.join(stateDir, "providers", "claude"),
+        );
+        // An explicit home, including the user's own ~/.claude, is kept.
+        expect(withErebusClaudeHome({ homePath: "~/.claude" }, { path, stateDir }).homePath).toBe(
+          "~/.claude",
+        );
+      }),
+    );
+
+    it("keeps claude.ai connectors off unless the environment enables them", () => {
+      expect(withClaudeAiConnectorsOff({ PATH: "/bin" })).toEqual({
+        PATH: "/bin",
+        ENABLE_CLAUDEAI_MCP_SERVERS: "false",
+      });
+      expect(
+        withClaudeAiConnectorsOff({ ENABLE_CLAUDEAI_MCP_SERVERS: "true" })
+          .ENABLE_CLAUDEAI_MCP_SERVERS,
+      ).toBe("true");
+    });
 
     it.effect("separates capability probes by cwd", () =>
       Effect.gen(function* () {

@@ -79,8 +79,13 @@ import * as Stream from "effect/Stream";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import { EREBUS_MICROVM_INSTRUCTIONS } from "../../microVm/instructions.ts";
+import type { CoagentToolControllerShape } from "../../coagents/Services/CoagentToolController.ts";
+import { EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS } from "../../research/researchTools.ts";
+import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
+import { buildErebusHarnessInstructions } from "../CodexDeveloperInstructions.ts";
 import { resolveClaudeSdkExecutablePath } from "../Drivers/ClaudeExecutable.ts";
-import { makeClaudeEnvironment } from "../Drivers/ClaudeHome.ts";
+import { makeClaudeEnvironment, withClaudeAiConnectorsOff } from "../Drivers/ClaudeHome.ts";
 import {
   getClaudeModelCapabilities,
   isClaudeUltracodeEffort,
@@ -334,6 +339,11 @@ export interface ClaudeAdapterLiveOptions {
   }) => ClaudeQueryRuntime;
   readonly nativeEventLogPath?: string;
   readonly nativeEventLogger?: EventNdjsonLogger;
+  /** Local Claude Code plugins, such as the managed Erebus research skills. */
+  readonly pluginPaths?: ReadonlyArray<string>;
+  readonly researchToolController?: ResearchToolControllerShape;
+  readonly coagentToolController?: CoagentToolControllerShape;
+  readonly getAgentPersonaDeveloperInstructions?: () => Effect.Effect<string>;
 }
 
 function isUuid(value: string): boolean {
@@ -4304,11 +4314,48 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         ...(input.cwd ? [input.cwd] : []),
         serverConfig.attachmentsDir,
       ];
+      const researchFallbackEndpoint = mcpSession?.researchFallbackEndpoint;
+      const erebusToolContext = {
+        projectId: input.projectId ?? null,
+        threadId: input.threadId,
+        cwd: input.cwd ?? serverConfig.cwd,
+      };
+      const additionalInstructions = yield* Effect.all([
+        Effect.succeed(mcpSession ? EREBUS_MICROVM_INSTRUCTIONS : ""),
+        options?.getAgentPersonaDeveloperInstructions
+          ? options.getAgentPersonaDeveloperInstructions()
+          : Effect.succeed(""),
+        options?.researchToolController
+          ? options.researchToolController.principalInstructions(erebusToolContext)
+          : Effect.succeed(""),
+        options?.coagentToolController
+          ? options.coagentToolController.instructions(erebusToolContext)
+          : Effect.succeed(""),
+        Effect.succeed(researchFallbackEndpoint ? EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS : ""),
+      ]).pipe(Effect.map((parts) => parts.filter(Boolean).join("\n\n")));
+      const erebusInstructions = buildErebusHarnessInstructions({
+        runtime: {
+          harness: "Claude Code",
+          model: apiModelId ?? modelSelection?.model ?? "the default model",
+          reasoningEffort: effectiveEffort ?? "default",
+        },
+        browserToolsAvailable: mcpSession?.previewEnabled === true,
+        webToolsAvailable: mcpSession?.webEnabled === true,
+        additionalInstructions,
+      });
       const queryOptions: ClaudeQueryOptions = {
         ...(input.cwd ? { cwd: input.cwd } : {}),
         ...(apiModelId ? { model: apiModelId } : {}),
         pathToClaudeCodeExecutable: claudeBinaryPath,
-        systemPrompt: { type: "preset", preset: "claude_code" },
+        systemPrompt: { type: "preset", preset: "claude_code", append: erebusInstructions },
+        ...(options?.pluginPaths && options.pluginPaths.length > 0
+          ? {
+              plugins: options.pluginPaths.map((pluginPath) => ({
+                type: "local" as const,
+                path: pluginPath,
+              })),
+            }
+          : {}),
         settingSources: [...CLAUDE_SETTING_SOURCES],
         // `ultracode` is a Claude Code setting, not an API effort level. It is
         // normalized to `xhigh` above and paired with `settings.ultracode`.
@@ -4328,7 +4375,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         canUseTool,
         onUserDialog,
         supportedDialogKinds: ["resume_return"],
-        env: claudeEnvironment,
+        env: withClaudeAiConnectorsOff(claudeEnvironment),
         additionalDirectories,
         ...(Object.keys(extraArgs).length > 0 ? { extraArgs } : {}),
         ...(mcpSession
@@ -4341,6 +4388,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     Authorization: mcpSession.authorizationHeader,
                   },
                 },
+                ...(researchFallbackEndpoint
+                  ? {
+                      "erebus-research": {
+                        type: "http" as const,
+                        url: researchFallbackEndpoint,
+                        headers: {
+                          Authorization: mcpSession.authorizationHeader,
+                        },
+                      },
+                    }
+                  : {}),
               },
             }
           : {}),
