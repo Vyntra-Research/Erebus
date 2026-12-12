@@ -1,6 +1,6 @@
 {
   "name": "@t3tools/desktop",
-  "version": "2.0.0-beta.65",
+  "version": "2.0.0-beta.66",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
