@@ -960,9 +960,22 @@ export const DESKTOP_EXTRA_RESOURCES = [
     from: "apps/desktop/prod-resources/erebus-web",
     to: "erebus-web",
   },
+] as const;
+const COMPUTER_USE_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/computer-use";
+// Windows reads the Computer Use runtime from resources/computer-use.
+export const COMPUTER_USE_EXTRA_RESOURCES = [
   {
-    from: "apps/desktop/prod-resources/computer-use",
+    from: COMPUTER_USE_RESOURCE_SOURCE_DIR,
     to: "computer-use",
+  },
+] as const;
+// macOS ships the runtime in Contents/Helpers, where a bundle keeps its helper
+// executables (extraFiles are relative to Contents). The desktop runs a copy staged
+// outside the bundle, which is what lets it inherit Erebus's privacy grants.
+export const MAC_COMPUTER_USE_EXTRA_FILES = [
+  {
+    from: COMPUTER_USE_RESOURCE_SOURCE_DIR,
+    to: "Helpers",
   },
 ] as const;
 
@@ -2432,6 +2445,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     // hand-packed server.asar sidecar (see WINDOWS_SERVER_ASAR_RESOURCE).
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
+      ...(platform === "mac" ? [] : COMPUTER_USE_EXTRA_RESOURCES),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
     ],
   };
@@ -2457,6 +2471,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       target: target === "dmg" ? [target, "zip"] : [target],
       icon: "icon.icns",
       category: "public.app-category.developer-tools",
+      extraFiles: [...MAC_COMPUTER_USE_EXTRA_FILES],
       protocols: [
         {
           name: "Erebus",

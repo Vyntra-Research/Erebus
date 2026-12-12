@@ -218,6 +218,66 @@ const resolveWebRuntimePath = Effect.fn("desktop.backendConfiguration.resolveWeb
   },
 );
 
+/**
+ * The packaged macOS app ships the runtime in Contents/Helpers (resourcesPath is
+ * Contents/Resources). Windows keeps it under resources/computer-use. On macOS the
+ * backend runs a staged copy instead; see stageMacComputerUseRuntime.
+ */
+function packagedComputerUsePath(
+  environment: DesktopEnvironment.DesktopEnvironment["Service"],
+  binaryName: string,
+): string {
+  return environment.platform === "darwin"
+    ? environment.path.join(environment.resourcesPath, "..", "Helpers", binaryName)
+    : environment.path.join(environment.resourcesPath, "computer-use", binaryName);
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  return left.length === right.length && Buffer.compare(left, right) === 0;
+}
+
+/**
+ * macOS denies Accessibility and Screen Recording to the Computer Use runtime while it
+ * runs from inside the installed Erebus bundle, even when Erebus itself is allowed. The
+ * same binary outside the bundle inherits those grants from Erebus, which launches it.
+ * Stage a copy under the state directory, refresh it when the bundled binary changes,
+ * and fall back to the bundled path if staging fails.
+ */
+const stageMacComputerUseRuntime = Effect.fn(
+  "desktop.backendConfiguration.stageMacComputerUseRuntime",
+)(function* (bundledPath: string) {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const directory = environment.path.join(environment.stateDir, "computer-use");
+  const stagedPath = environment.path.join(directory, environment.path.basename(bundledPath));
+  return yield* Effect.gen(function* () {
+    const bundled = yield* fileSystem.readFile(bundledPath);
+    const staged = yield* fileSystem
+      .readFile(stagedPath)
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (staged !== undefined && sameBytes(staged, bundled)) {
+      return stagedPath;
+    }
+    yield* fileSystem.makeDirectory(directory, { recursive: true });
+    // Write beside the target and rename, so a running runtime keeps its old inode
+    // and a concurrent start never sees a partial executable.
+    const temporaryPath = `${stagedPath}.${process.pid}.tmp`;
+    yield* fileSystem.writeFile(temporaryPath, bundled);
+    yield* fileSystem.chmod(temporaryPath, 0o755);
+    yield* fileSystem.rename(temporaryPath, stagedPath);
+    return stagedPath;
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.logWarning(
+        "Could not stage the Computer Use runtime outside the app bundle; using the bundled copy.",
+      ).pipe(
+        Effect.annotateLogs({ component: "desktop-backend-configuration", cause }),
+        Effect.as(bundledPath),
+      ),
+    ),
+  );
+});
+
 const resolveComputerUsePath = Effect.fn("desktop.backendConfiguration.resolveComputerUsePath")(
   function* () {
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -241,14 +301,18 @@ const resolveComputerUsePath = Effect.fn("desktop.backendConfiguration.resolveCo
           ),
         ]
       : environment.isPackaged
-        ? [environment.path.join(environment.resourcesPath, "computer-use", binaryName)]
+        ? [packagedComputerUsePath(environment, binaryName)]
         : environment.resolveResourcePathCandidates(
             environment.path.join("computer-use", binaryName),
           );
 
     for (const candidate of candidates) {
       if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
-        return Option.some(candidate);
+        return Option.some(
+          environment.isPackaged && environment.platform === "darwin"
+            ? yield* stageMacComputerUseRuntime(candidate)
+            : candidate,
+        );
       }
     }
 
