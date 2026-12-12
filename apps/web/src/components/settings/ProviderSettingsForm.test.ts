@@ -39,8 +39,9 @@ describe("ProviderSettingsForm helpers", () => {
   });
 
   it("exposes the provider drivers shipped in the current build", () => {
-    expect(Object.keys(DRIVER_OPTION_BY_VALUE)).toEqual(["codex", "opencode"]);
-    expect(DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("claudeAgent")]).toBeUndefined();
+    expect(Object.keys(DRIVER_OPTION_BY_VALUE)).toEqual(["codex", "claudeAgent", "opencode"]);
+    expect(DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("claudeAgent")]).toBeDefined();
+    expect(DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("cursor")]).toBeUndefined();
     expect(DRIVER_OPTION_BY_VALUE[ProviderDriverKind.make("opencode")]).toBeDefined();
   });
 

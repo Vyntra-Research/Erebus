@@ -14,6 +14,7 @@ import type {
 import {
   ApprovalRequestId,
   ClaudeSettings,
+  EnvironmentId,
   ProviderDriverKind,
   ProviderItemId,
   ProviderRuntimeEvent,
@@ -34,6 +35,8 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { attachmentRelativePath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
+import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
+import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { ProviderAdapterProcessError, ProviderAdapterValidationError } from "../Errors.ts";
 import type { ClaudeAdapterShape } from "../Services/ClaudeAdapter.ts";
@@ -155,6 +158,7 @@ function makeHarness(config?: {
   readonly baseDir?: string;
   readonly claudeConfig?: Partial<ClaudeSettings>;
   readonly instanceId?: ProviderInstanceId;
+  readonly adapterOptions?: Partial<ClaudeAdapterLiveOptions>;
 }) {
   const query = new FakeClaudeQuery();
   let createInput:
@@ -165,6 +169,7 @@ function makeHarness(config?: {
     | undefined;
 
   const adapterOptions: ClaudeAdapterLiveOptions = {
+    ...config?.adapterOptions,
     ...(config?.instanceId ? { instanceId: config.instanceId } : {}),
     createQuery: (input) => {
       createInput = input;
@@ -335,6 +340,100 @@ describe("ClaudeAdapterLive", () => {
     );
   });
 
+  it.effect("appends Erebus instructions and loads the managed skills plugin", () => {
+    const researchToolController = {
+      principalInstructions: () => Effect.succeed("RESEARCH-INSTRUCTIONS-MARKER"),
+    } as unknown as ResearchToolControllerShape;
+    const harness = makeHarness({
+      adapterOptions: {
+        pluginPaths: ["/tmp/erebus/managed/claude-plugin"],
+        researchToolController,
+        getAgentPersonaDeveloperInstructions: () => Effect.succeed("PERSONA-MARKER"),
+      },
+    });
+    return Effect.gen(function* () {
+      const adapter = yield* ClaudeAdapter;
+      yield* adapter.startSession({
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+      });
+
+      const options = harness.getLastCreateQueryInput()?.options;
+      const systemPrompt = options?.systemPrompt;
+      assert.ok(typeof systemPrompt === "object" && systemPrompt !== null);
+      assert.ok(!Array.isArray(systemPrompt) && systemPrompt.type === "preset");
+      const append = "append" in systemPrompt ? (systemPrompt.append ?? "") : "";
+      assert.include(append, "Erebus operating order");
+      assert.include(append, "PERSONA-MARKER");
+      assert.include(append, "RESEARCH-INSTRUCTIONS-MARKER");
+      assert.include(append, "through the Claude Code harness");
+      // Claude Code brings its own plan mode; the Codex collaboration modes stay out.
+      assert.notInclude(append, "<collaboration_mode>");
+      assert.notInclude(append, "request_user_input");
+      // No Erebus MCP session is attached, so no tool instructions are claimed.
+      assert.notInclude(append, "microvm_observe");
+      assert.notInclude(append, "erebus_control_transport");
+      assert.deepEqual(options?.plugins, [
+        { type: "local", path: "/tmp/erebus/managed/claude-plugin" },
+      ]);
+      assert.equal(options?.mcpServers, undefined);
+      // claude.ai connectors such as mail and drive stay out of research sessions.
+      assert.equal(options?.env?.ENABLE_CLAUDEAI_MCP_SERVERS, "false");
+    }).pipe(
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
+  it.effect("attaches the Erebus research MCP server next to t3-code", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      McpProviderSession.setMcpProviderSession({
+        environmentId: EnvironmentId.make("environment-claude"),
+        threadId: THREAD_ID,
+        providerSessionId: "provider-session-claude",
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        endpoint: "http://127.0.0.1:3773/mcp",
+        previewEnabled: true,
+        researchFallbackEndpoint: "http://127.0.0.1:3773/research-mcp",
+        authorizationHeader: "Bearer test-token",
+      });
+      const adapter = yield* ClaudeAdapter;
+      yield* adapter.startSession({
+        threadId: THREAD_ID,
+        provider: ProviderDriverKind.make("claudeAgent"),
+        runtimeMode: "full-access",
+      });
+
+      const options = harness.getLastCreateQueryInput()?.options;
+      assert.deepEqual(options?.mcpServers, {
+        "t3-code": {
+          type: "http",
+          url: "http://127.0.0.1:3773/mcp",
+          headers: { Authorization: "Bearer test-token" },
+        },
+        "erebus-research": {
+          type: "http",
+          url: "http://127.0.0.1:3773/research-mcp",
+          headers: { Authorization: "Bearer test-token" },
+        },
+      });
+      const systemPrompt = options?.systemPrompt;
+      const append =
+        typeof systemPrompt === "object" && systemPrompt !== null && "append" in systemPrompt
+          ? (systemPrompt.append ?? "")
+          : "";
+      assert.include(append, "erebus_control_transport");
+      assert.include(append, "microvm_observe");
+      assert.include(append, "Erebus collaborative browser");
+    }).pipe(
+      Effect.ensuring(Effect.sync(() => McpProviderSession.clearMcpProviderSession(THREAD_ID))),
+      Effect.provideService(Random.Random, makeDeterministicRandomService()),
+      Effect.provide(harness.layer),
+    );
+  });
+
   it.effect("derives bypass permission mode from full-access runtime policy", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
@@ -386,6 +485,11 @@ describe("ClaudeAdapterLive", () => {
 
       const createInput = harness.getLastCreateQueryInput();
       assert.deepEqual(createInput?.options.settingSources, ["user", "project", "local"]);
+      assert.deepEqual(createInput?.options.settings, {
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
+      });
+      assert.equal(createInput?.options.strictMcpConfig, true);
       assert.equal(createInput?.options.permissionMode, undefined);
       assert.equal(createInput?.options.allowDangerouslySkipPermissions, undefined);
     }).pipe(
@@ -424,7 +528,11 @@ describe("ClaudeAdapterLive", () => {
       });
 
       const options = harness.getLastCreateQueryInput()?.options;
-      assert.deepEqual(options?.settings, { autoCompactWindow: 300000 });
+      assert.deepEqual(options?.settings, {
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
+        autoCompactWindow: 300000,
+      });
       assert.deepEqual(options?.supportedDialogKinds, ["resume_return"]);
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
@@ -634,6 +742,8 @@ describe("ClaudeAdapterLive", () => {
 
       const createInput = harness.getLastCreateQueryInput();
       assert.deepEqual(createInput?.options.settings, {
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
         alwaysThinkingEnabled: false,
       });
     }).pipe(
@@ -658,7 +768,10 @@ describe("ClaudeAdapterLive", () => {
       });
 
       const createInput = harness.getLastCreateQueryInput();
-      assert.equal(createInput?.options.settings, undefined);
+      assert.deepEqual(createInput?.options.settings, {
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
+      });
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),
@@ -682,6 +795,8 @@ describe("ClaudeAdapterLive", () => {
 
       const createInput = harness.getLastCreateQueryInput();
       assert.deepEqual(createInput?.options.settings, {
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
         fastMode: true,
       });
     }).pipe(
@@ -706,7 +821,10 @@ describe("ClaudeAdapterLive", () => {
       });
 
       const createInput = harness.getLastCreateQueryInput();
-      assert.equal(createInput?.options.settings, undefined);
+      assert.deepEqual(createInput?.options.settings, {
+        disableAllHooks: true,
+        enableAllProjectMcpServers: false,
+      });
     }).pipe(
       Effect.provideService(Random.Random, makeDeterministicRandomService()),
       Effect.provide(harness.layer),

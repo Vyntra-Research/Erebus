@@ -1,6 +1,6 @@
 # Providers and accounts
 
-Erebus supports Codex and OpenCode. Both use the same Erebus thread, workspace, checkpoints, research tools, and co-agent tools. The provider supplies the model runtime; Erebus owns the durable task state around it.
+Erebus supports Codex, OpenCode, and Claude. All three use the same Erebus thread, workspace, checkpoints, research tools, and co-agent tools. The provider supplies the model runtime; Erebus owns the durable task state around it.
 
 ## OpenCode
 
@@ -8,7 +8,43 @@ Add one OpenCode instance from **Settings → Providers → Add provider**. Ereb
 
 OpenCode authentication remains in the OpenCode configuration on the device. Use the OpenCode CLI to add or change model-provider credentials, then refresh the provider in Erebus. Erebus installs its research skills and native tools into the OpenCode session without replacing that configuration.
 
-Switching between Codex and OpenCode keeps the Erebus thread and workspace. The next request starts or resumes a session for the selected provider with the bounded conversation context needed to continue.
+## Claude
+
+Erebus drives the Claude Code CLI installed on the device through the Claude Agent SDK. Install Claude Code first, then open **Settings → Providers → Claude**. A custom executable, config directory, launch arguments, and environment variables are available in the provider settings.
+
+Erebus uses an isolated Claude configuration directory by default, so your own `~/.claude` hooks, memory, plugins, and history stay out of Erebus sessions. Leave **CLAUDE_CONFIG_DIR path** empty to use the managed directory, normally:
+
+```text
+%USERPROFILE%\.erebus\userdata\providers\claude
+```
+
+On Linux and macOS, the default is:
+
+```text
+$HOME/.erebus/userdata/providers/claude
+```
+
+Erebus never signs in to Claude for you and never handles Claude credentials. Sign in once for that directory with Claude Code's own flow in a terminal. On Linux and macOS:
+
+```sh
+CLAUDE_CONFIG_DIR="$HOME/.erebus/userdata/providers/claude" claude auth login
+```
+
+On Windows:
+
+```powershell
+$env:CLAUDE_CONFIG_DIR="$env:USERPROFILE\.erebus\userdata\providers\claude"; claude auth login
+```
+
+The provider status shows the effective command when the directory is signed out. Claude Code keeps a separate login for each configuration directory, including its macOS Keychain entry, so signing in here does not change your own Claude Code login. To use an Anthropic API key or a cloud provider instead, set `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`, or `CLAUDE_CODE_USE_VERTEX` with its credentials in the instance's environment variables.
+
+Erebus loads its research skills as a local Claude Code plugin and connects the same Erebus MCP tools that OpenCode receives: the collaborative browser, web evidence, microVMs, research findings, co-agents, and swarms. Claude keeps its own plan mode. The Judge still needs a Codex or OpenCode model.
+
+A Claude.ai sign-in also carries the account's claude.ai connectors, such as Gmail, Google Drive, and Calendar. Erebus agents read untrusted target content, so Erebus starts Claude with those connectors off. Set `ENABLE_CLAUDEAI_MCP_SERVERS=true` in the instance's environment variables to turn them on.
+
+Erebus loads the project's `CLAUDE.md` and permission settings, but disables Claude Code hooks and uses only the MCP servers Erebus passes. Project `.mcp.json` and plugin MCP definitions are ignored, so checking out a target repository cannot start its hooks or MCP servers before the agent reads it.
+
+Switching between Codex, OpenCode, and Claude keeps the Erebus thread and workspace. The next request starts or resumes a session for the selected provider with the bounded conversation context needed to continue.
 
 ## Codex profiles
 

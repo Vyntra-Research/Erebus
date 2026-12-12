@@ -33,6 +33,12 @@ function modelKey(instanceId: string, model: string): string {
   return `${instanceId}${MODEL_KEY_SEPARATOR}${model}`;
 }
 
+function coagentProviderLabel(driver: string): string {
+  if (driver === "opencode") return "OpenCode";
+  if (driver === "claudeAgent") return "Claude";
+  return "Codex";
+}
+
 function splitModelKey(value: string): { instanceId: ProviderInstanceId; model: string } | null {
   const separator = value.indexOf(MODEL_KEY_SEPARATOR);
   if (separator < 1 || separator === value.length - 1) return null;
@@ -94,7 +100,9 @@ export function ResearchSettings() {
     const models: CoagentModelOption[] = [];
     for (const provider of providers) {
       if (
-        (provider.driver !== "codex" && provider.driver !== "opencode") ||
+        (provider.driver !== "codex" &&
+          provider.driver !== "opencode" &&
+          provider.driver !== "claudeAgent") ||
         !provider.enabled ||
         !provider.installed ||
         provider.availability === "unavailable"
@@ -107,8 +115,7 @@ export function ResearchSettings() {
           instanceId: provider.instanceId,
           model: model.slug,
           label: model.name,
-          providerLabel:
-            provider.displayName ?? (provider.driver === "opencode" ? "OpenCode" : "Codex"),
+          providerLabel: provider.displayName ?? coagentProviderLabel(provider.driver),
           descriptors: model.capabilities?.optionDescriptors ?? [],
         });
       }

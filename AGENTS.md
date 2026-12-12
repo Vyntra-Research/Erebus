@@ -1,8 +1,8 @@
 # Erebus
 
-Erebus is a local research harness for offensive security work. It wraps Codex and OpenCode with a research-oriented UI, durable thread and project history, co-agents, an independent Judge, web capture, and isolated microVMs. It began as a fork of T3 Code; keep the inherited contracts working while removing inherited complexity that does not serve research.
+Erebus is a local research harness for offensive security work. It wraps Codex, OpenCode, and Claude with a research-oriented UI, durable thread and project history, co-agents, an independent Judge, web capture, and isolated microVMs. It began as a fork of T3 Code; keep the inherited contracts working while removing inherited complexity that does not serve research.
 
-Current release: Windows and x64 Linux desktops with local Codex and OpenCode. Apple Silicon macOS has an unsigned arm64 disk image in beta releases and builds from source; it has no update channel. Mobile, relay, the hosted app, and other provider adapters remain in the tree as dormant code.
+Current release: Windows and x64 Linux desktops with local Codex, OpenCode, and Claude. Apple Silicon macOS has an unsigned arm64 disk image in beta releases and builds from source; it has no update channel. Mobile, relay, the hosted app, and other provider adapters remain in the tree as dormant code.
 
 ## Rules
 
@@ -19,7 +19,7 @@ A behavior is done when it works everywhere it is reachable:
 
 - Chat and composer, sidebar, command palette, settings, keybindings.
 - Web and desktop. Mobile is dormant; keep the shared contract compiling.
-- Codex and OpenCode. Claude, Cursor, and Grok are dormant.
+- Codex, OpenCode, and Claude. Cursor and Grok are dormant. Erebus never runs, captures, or stores a Claude.ai sign-in: the user signs in with Claude Code's own `claude auth login`.
 - Thread Sync: pull, push, conflicts, projects, archive and settled state.
 - Modules and updates; web capture, browser sessions, extension; microVMs and Computer Use; personas and skills; Judge and Argos.
 - Docs: user behavior in `docs/user/`, architecture in `docs/internals/`, runbooks in `docs/operations/`.
@@ -71,7 +71,7 @@ An empty database proves little. Snapshot real data into the dev profile with `V
 
 ## Glossary
 
-- **agent** — the model runtime the user directs. Codex and OpenCode are supported.
+- **agent** — the model runtime the user directs. Codex, OpenCode, and Claude are supported.
 - **provider** — an adapter that translates a runtime into Erebus events.
 - **project** — a portable folder for organizing threads. Its local workspace link is optional and machine-local.
 - **workspace** — the filesystem directory a project or standalone thread runs in. Standalone threads get a managed workspace.

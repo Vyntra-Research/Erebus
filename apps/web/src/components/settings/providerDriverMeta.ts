@@ -1,6 +1,11 @@
-import { CodexSettings, OpenCodeSettings, ProviderDriverKind } from "@t3tools/contracts";
+import {
+  ClaudeSettings,
+  CodexSettings,
+  OpenCodeSettings,
+  ProviderDriverKind,
+} from "@t3tools/contracts";
 import type * as Schema from "effect/Schema";
-import { type Icon, OpenAI, OpenCodeIcon } from "../Icons";
+import { ClaudeAI, type Icon, OpenAI, OpenCodeIcon } from "../Icons";
 
 type ProviderSettingsSchema = {
   readonly fields: Readonly<Record<string, Schema.Top>>;
@@ -34,6 +39,13 @@ export const PROVIDER_CLIENT_DEFINITIONS: readonly ProviderClientDefinition[] = 
     label: "Codex",
     icon: OpenAI,
     settingsSchema: CodexSettings,
+    supportsMultipleInstances: true,
+  },
+  {
+    value: ProviderDriverKind.make("claudeAgent"),
+    label: "Claude",
+    icon: ClaudeAI,
+    settingsSchema: ClaudeSettings,
     supportsMultipleInstances: true,
   },
   {

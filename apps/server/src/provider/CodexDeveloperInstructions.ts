@@ -278,6 +278,24 @@ export function buildErebusDeveloperInstructions(
 <runtime_info>In case you're asked: you are running in Erebus through the ${toSingleLine(runtime.harness)} harness, as ${toSingleLine(runtime.model)} with ${toSingleLine(runtime.reasoningEffort)} reasoning effort. No need to mention this otherwise.</runtime_info>`;
 }
 
+/**
+ * Erebus instructions for a harness that brings its own collaboration modes
+ * and steering transport, such as Claude Code with its plan mode. The Codex
+ * collaboration-mode and live-steering blocks are left out because they name
+ * Codex-only tools and context tags.
+ */
+export function buildErebusHarnessInstructions(input: {
+  readonly runtime: ErebusRuntimeInfo;
+  readonly browserToolsAvailable: boolean;
+  readonly webToolsAvailable: boolean;
+  readonly additionalInstructions?: string;
+}): string {
+  const additional = input.additionalInstructions?.trim();
+  return `${browserToolInstructions(input.browserToolsAvailable)}${EREBUS_OPERATING_ORDER}${webToolInstructions(input.webToolsAvailable)}${EREBUS_COMMAND_SAFETY_INSTRUCTIONS}${EREBUS_SKILL_USE_INSTRUCTIONS}${EREBUS_RESPONSE_POSTURE_INSTRUCTIONS}${additional ? `\n\n${additional}` : ""}
+
+<runtime_info>In case you're asked: you are running in Erebus through the ${toSingleLine(input.runtime.harness)} harness, as ${toSingleLine(input.runtime.model)} with ${toSingleLine(input.runtime.reasoningEffort)} reasoning effort. No need to mention this otherwise.</runtime_info>`.trim();
+}
+
 export function buildCodexDeveloperInstructions(
   interactionMode: ProviderInteractionMode,
   runtime: CodexRuntimeInfo,

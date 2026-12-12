@@ -18,6 +18,7 @@ import {
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
 } from "@t3tools/shared/model";
+import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
@@ -40,7 +41,11 @@ import {
   type ServerProviderDraft,
 } from "../providerSnapshot.ts";
 import { resolveClaudeSdkExecutablePath } from "../Drivers/ClaudeExecutable.ts";
-import { makeClaudeEnvironment } from "../Drivers/ClaudeHome.ts";
+import {
+  CLAUDE_SESSION_SETTINGS,
+  makeClaudeEnvironment,
+  resolveClaudeHomePath,
+} from "../Drivers/ClaudeHome.ts";
 import { discoverClaudeSkills } from "../Drivers/ClaudeSkills.ts";
 
 const DEFAULT_CLAUDE_MODEL_CAPABILITIES: ModelCapabilities = createModelCapabilities({
@@ -601,9 +606,9 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
     abortController: input.abortController,
     settingSources: [...CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES],
     // The probe keeps filesystem setting sources for slash-command discovery,
-    // but must not run the user's hooks: it fires every few minutes, so
-    // SessionStart hooks would run on every health check.
-    settings: { disableAllHooks: true },
+    // but must not run the user's hooks or project MCP servers: it fires every
+    // few minutes, so SessionStart hooks would run on every health check.
+    settings: CLAUDE_SESSION_SETTINGS,
     allowedTools: [],
     // Ignore MCP definitions from every filesystem setting source above. The
     // SDK combines this empty explicit map with --strict-mcp-config.
@@ -798,6 +803,56 @@ const runClaudeCommand = Effect.fn("runClaudeCommand")(function* (
   return yield* spawnAndCollect(claudeSettings.binaryPath, command);
 });
 
+/**
+ * The sign-in command for one Erebus Claude profile. Erebus never runs or
+ * intermediates a Claude.ai sign-in: the user completes Claude Code's own
+ * flow in a terminal, and Erebus only reads `claude auth status`.
+ */
+export function claudeLoginInstruction(
+  homePath?: string,
+  platform: NodeJS.Platform = "linux",
+): string {
+  if (!homePath) return "claude auth login";
+
+  if (platform === "win32") {
+    const escapedHomePath = homePath.replaceAll("'", "''");
+    return `$env:CLAUDE_CONFIG_DIR='${escapedHomePath}'; claude auth login`;
+  }
+
+  const escapedHomePath = homePath.replaceAll("'", `'"'"'`);
+  return `CLAUDE_CONFIG_DIR='${escapedHomePath}' claude auth login`;
+}
+
+/** Reads `claude auth status` JSON; undefined when the CLI prints anything else. */
+export function parseClaudeAuthStatus(stdout: string): { readonly loggedIn: boolean } | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout.trim());
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const loggedIn = (parsed as { readonly loggedIn?: unknown }).loggedIn;
+  return typeof loggedIn === "boolean" ? { loggedIn } : undefined;
+}
+
+/**
+ * `claude auth status` only describes stored Claude.ai credentials. An API key
+ * or a cloud provider in the instance environment is valid without one, so do
+ * not turn those instances into a sign-in error.
+ */
+export function hasClaudeEnvironmentAuth(environment: NodeJS.ProcessEnv): boolean {
+  const apiKey = environment.ANTHROPIC_API_KEY?.trim() || environment.ANTHROPIC_AUTH_TOKEN?.trim();
+  if (apiKey) return true;
+  const enabled = (value: string | undefined) => {
+    const normalized = value?.trim().toLowerCase();
+    return normalized === "1" || normalized === "true";
+  };
+  return (
+    enabled(environment.CLAUDE_CODE_USE_BEDROCK) || enabled(environment.CLAUDE_CODE_USE_VERTEX)
+  );
+}
+
 export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(function* (
   claudeSettings: ClaudeSettings,
   resolveCapabilities?: (
@@ -916,6 +971,38 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         : supportsClaudeOpus47(parsedVersion)
           ? formatClaudeOpus48UpgradeMessage(parsedVersion)
           : formatClaudeOpus47UpgradeMessage(parsedVersion);
+
+  // `claude auth status` prints JSON by default. A CLI without it, or with
+  // text output, falls through to the initialization probe.
+  const authStatusProbe = yield* runClaudeCommand(
+    claudeSettings,
+    ["auth", "status"],
+    resolvedEnvironment,
+  ).pipe(Effect.timeoutOption(DEFAULT_TIMEOUT_MS), Effect.result);
+  const authStatus =
+    Result.isSuccess(authStatusProbe) && Option.isSome(authStatusProbe.success)
+      ? parseClaudeAuthStatus(authStatusProbe.success.value.stdout)
+      : undefined;
+  if (authStatus?.loggedIn === false && !hasClaudeEnvironmentAuth(resolvedEnvironment)) {
+    const platform = yield* HostProcessPlatform;
+    const loginHomePath =
+      claudeSettings.homePath.trim().length > 0
+        ? yield* resolveClaudeHomePath(claudeSettings)
+        : undefined;
+    return buildServerProvider({
+      presentation: CLAUDE_PRESENTATION,
+      enabled: claudeSettings.enabled,
+      checkedAt,
+      models,
+      probe: {
+        installed: true,
+        version: parsedVersion,
+        status: "error",
+        auth: { status: "unauthenticated" },
+        message: `Claude is not signed in for the Erebus profile. Sign in with Claude Code in a terminal: \`${claudeLoginInstruction(loginHomePath, platform)}\`. An API key or cloud provider set in this instance's environment also works.`,
+      },
+    });
+  }
 
   const capabilities = resolveCapabilities
     ? yield* resolveCapabilities(claudeSettings).pipe(Effect.orElseSucceed(() => undefined))

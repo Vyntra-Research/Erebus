@@ -7,7 +7,7 @@ import { deriveProviderInstanceConfigMap } from "./ProviderInstanceRegistryHydra
 const decodeSettings = Schema.decodeUnknownSync(ServerSettings);
 
 describe("deriveProviderInstanceConfigMap", () => {
-  it("hydrates Codex and OpenCode while excluding inactive provider bindings", () => {
+  it("hydrates Codex, OpenCode, and Claude while excluding inactive provider bindings", () => {
     const settings = decodeSettings({
       providers: {
         claudeAgent: { enabled: true },
@@ -29,11 +29,19 @@ describe("deriveProviderInstanceConfigMap", () => {
 
     const instances = deriveProviderInstanceConfigMap(settings);
 
-    expect(Object.keys(instances).sort()).toEqual(["codex", "codex_work", "opencode"]);
+    expect(Object.keys(instances).sort()).toEqual([
+      "claudeAgent",
+      "claude_work",
+      "codex",
+      "codex_work",
+      "opencode",
+    ]);
     expect(instances[ProviderInstanceId.make("codex_work")]?.driver).toBe("codex");
     expect(instances[ProviderInstanceId.make("opencode")]?.driver).toBe("opencode");
     expect(instances[ProviderInstanceId.make("opencode")]?.config).toMatchObject({ enabled: true });
-    expect(instances[ProviderInstanceId.make("claude_work")]).toBeUndefined();
+    expect(instances[ProviderInstanceId.make("claude_work")]?.driver).toBe("claudeAgent");
+    expect(instances[ProviderInstanceId.make("cursor")]).toBeUndefined();
+    expect(instances[ProviderInstanceId.make("grok")]).toBeUndefined();
   });
 
   it("keeps an explicit OpenCode instance over its legacy settings", () => {

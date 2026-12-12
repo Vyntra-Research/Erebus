@@ -228,7 +228,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         customModels: [],
       });
       assert.deepEqual(next.providers.claudeAgent, {
-        enabled: false,
+        enabled: true,
         binaryPath: "/usr/local/bin/claude",
         homePath: "",
         customModels: ["claude-custom"],
@@ -885,7 +885,7 @@ it.layer(NodeServices.layer)("server settings", (it) => {
         customModels: [],
       });
       assert.deepEqual(next.providers.claudeAgent, {
-        enabled: false,
+        enabled: true,
         binaryPath: "/opt/homebrew/bin/claude",
         homePath: "",
         customModels: [],

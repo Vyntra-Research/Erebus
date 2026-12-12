@@ -88,6 +88,44 @@ export const materializeErebusResearchSkills = Effect.fn(
   });
 });
 
+export const EREBUS_CLAUDE_PLUGIN_NAME = "erebus";
+
+async function materializeClaudePlugin(root: string): Promise<string> {
+  const manifestDir = NodePath.join(root, ".claude-plugin");
+  await NodeFSP.mkdir(manifestDir, { recursive: true });
+  await writeManagedFile(
+    NodePath.join(manifestDir, "plugin.json"),
+    `${JSON.stringify(
+      {
+        name: EREBUS_CLAUDE_PLUGIN_NAME,
+        description: "Erebus research skills managed by Erebus.",
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  await materialize(NodePath.join(root, "skills"));
+  return root;
+}
+
+/**
+ * Claude Code loads extra skills only from plugins or `.claude/skills`
+ * directories. Erebus ships its research skills as a local plugin passed to
+ * the Agent SDK, so nothing is written into a Claude config directory.
+ */
+export const materializeManagedErebusClaudePlugin = Effect.fn(
+  "ResearchSkills.materializeManagedErebusClaudePlugin",
+)(function* (stateDir: string) {
+  return yield* Effect.tryPromise({
+    try: () => materializeClaudePlugin(NodePath.join(stateDir, "managed", "claude-plugin")),
+    catch: (cause) =>
+      new ResearchSkillMaterializationError({
+        detail: "Failed to materialize the Erebus Claude plugin.",
+        cause,
+      }),
+  });
+});
+
 export const materializeManagedErebusResearchSkills = Effect.fn(
   "ResearchSkills.materializeManagedErebusResearchSkills",
 )(function* (stateDir: string) {

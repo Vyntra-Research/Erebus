@@ -57,7 +57,7 @@ import { ProviderInstanceRegistry } from "../Services/ProviderInstanceRegistry.t
 import { ProviderInstanceRegistryMutator } from "../Services/ProviderInstanceRegistryMutator.ts";
 import { ProviderInstanceRegistryMutableLayer } from "./ProviderInstanceRegistryLive.ts";
 
-const ACTIVE_PROVIDER_DRIVER_KINDS = new Set(["codex", "opencode"]);
+const ACTIVE_PROVIDER_DRIVER_KINDS = new Set(["codex", "opencode", "claudeAgent"]);
 const ACTIVE_BUILT_IN_DRIVERS = BUILT_IN_DRIVERS.filter((driver) =>
   ACTIVE_PROVIDER_DRIVER_KINDS.has(driver.driverKind),
 );

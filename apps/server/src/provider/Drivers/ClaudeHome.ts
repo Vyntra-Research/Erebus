@@ -1,10 +1,49 @@
 import * as NodeOS from "node:os";
 
+import type { Settings } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
 import { expandHomePath } from "../../pathExpansion.ts";
+
+/**
+ * Restrictive session settings for Erebus Claude agents. The project CLAUDE.md
+ * and permissions still load, but a checked-out target cannot run hooks or
+ * bring its own MCP servers before the agent reads it.
+ */
+export const CLAUDE_SESSION_SETTINGS = {
+  disableAllHooks: true,
+  enableAllProjectMcpServers: false,
+} as const satisfies Settings;
+
+/**
+ * Erebus owns its provider homes. A blank `homePath` means the isolated
+ * `CLAUDE_CONFIG_DIR` under the Erebus state directory, never the user's own
+ * `~/.claude`, so personal hooks, memory, and history stay out of Erebus
+ * sessions. Claude Code keys its macOS Keychain entry to this directory too, so
+ * the user signs in once for it with `claude auth login`.
+ */
+export function withErebusClaudeHome<Config extends Pick<ClaudeSettings, "homePath">>(
+  config: Config,
+  input: { readonly path: Path.Path; readonly stateDir: string },
+): Config {
+  if (config.homePath.trim().length > 0) return config;
+  return { ...config, homePath: input.path.join(input.stateDir, "providers", "claude") };
+}
+
+/**
+ * A Claude.ai sign-in brings the account's claude.ai connectors (mail, drive,
+ * calendar, ...) into every Claude Code session. An Erebus agent reads
+ * untrusted target content, so those connectors stay off unless the instance
+ * environment, or the environment Erebus was started with, enables them.
+ */
+export function withClaudeAiConnectorsOff(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return {
+    ...environment,
+    ENABLE_CLAUDEAI_MCP_SERVERS: environment.ENABLE_CLAUDEAI_MCP_SERVERS ?? "false",
+  };
+}
 
 export const resolveClaudeHomePath = Effect.fn("resolveClaudeHomePath")(function* (
   config: Pick<ClaudeSettings, "homePath">,

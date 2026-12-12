@@ -18,6 +18,7 @@ import * as Duration from "effect/Duration";
 import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { HttpClient } from "effect/unstable/http";
@@ -27,6 +28,10 @@ import { makeClaudeTextGeneration } from "../../textGeneration/ClaudeTextGenerat
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
+import { CoagentToolController } from "../../coagents/Services/CoagentToolController.ts";
+import { materializeManagedErebusClaudePlugin } from "../../research/researchSkills.ts";
+import { ResearchToolController } from "../../research/Services/ResearchToolController.ts";
+import { resolveAgentPersonaDeveloperInstructions } from "../AgentPersona.ts";
 import { ProviderDriverError } from "../Errors.ts";
 import { makeClaudeAdapter } from "../Layers/ClaudeAdapter.ts";
 import {
@@ -55,7 +60,11 @@ import {
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
 } from "../providerUpdateSettings.ts";
-import { makeClaudeCapabilitiesCacheKey, makeClaudeContinuationGroupKey } from "./ClaudeHome.ts";
+import {
+  makeClaudeCapabilitiesCacheKey,
+  makeClaudeContinuationGroupKey,
+  withErebusClaudeHome,
+} from "./ClaudeHome.ts";
 const decodeClaudeSettings = Schema.decodeSync(ClaudeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
@@ -123,17 +132,38 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const { cwd } = yield* ServerConfig;
+      const { cwd, stateDir } = yield* ServerConfig;
       const httpClient = yield* HttpClient.HttpClient;
       const serverSettings = yield* ServerSettingsService;
       const eventLoggers = yield* ProviderEventLoggers;
       const modelManifest = yield* ModelManifest.ModelManifest;
+      const researchToolController = Option.getOrUndefined(
+        yield* Effect.serviceOption(ResearchToolController),
+      );
+      const coagentToolController = Option.getOrUndefined(
+        yield* Effect.serviceOption(CoagentToolController),
+      );
       const processEnv = mergeProviderInstanceEnvironment(environment);
       const fallbackContinuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
         instanceId,
       });
-      const effectiveConfig = { ...config, enabled } satisfies ClaudeSettings;
+      const effectiveConfig = withErebusClaudeHome(
+        { ...config, enabled } satisfies ClaudeSettings,
+        { path, stateDir },
+      );
+      const driverError = (detail: string) => (cause: unknown) =>
+        new ProviderDriverError({ driver: DRIVER_KIND, instanceId, detail, cause });
+      if (enabled) {
+        yield* fileSystem
+          .makeDirectory(effectiveConfig.homePath, { recursive: true })
+          .pipe(Effect.mapError(driverError("Failed to create the Claude config directory.")));
+      }
+      const erebusPluginPath = enabled
+        ? yield* materializeManagedErebusClaudePlugin(stateDir).pipe(
+            Effect.mapError((cause) => driverError(cause.message)(cause)),
+          )
+        : undefined;
       const maintenanceCapabilities = yield* resolveProviderMaintenanceCapabilitiesEffect(UPDATE, {
         binaryPath: effectiveConfig.binaryPath,
         env: processEnv,
@@ -150,6 +180,16 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         instanceId,
         environment: processEnv,
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
+        ...(erebusPluginPath ? { pluginPaths: [erebusPluginPath] } : {}),
+        ...(researchToolController ? { researchToolController } : {}),
+        ...(coagentToolController ? { coagentToolController } : {}),
+        getAgentPersonaDeveloperInstructions: () =>
+          serverSettings.getSettings.pipe(
+            Effect.map((settings) =>
+              resolveAgentPersonaDeveloperInstructions(settings.agentPersonaPreset),
+            ),
+            Effect.orDie,
+          ),
       };
       const adapter = yield* makeClaudeAdapter(effectiveConfig, adapterOptions);
       const textGeneration = yield* makeClaudeTextGeneration(effectiveConfig, processEnv);
