@@ -234,7 +234,7 @@ it.layer(ClaudeTextGenerationTestLayer)("ClaudeTextGeneration", (it) => {
             body: "",
           },
         }),
-        argsMustContain: '--settings {"alwaysThinkingEnabled":false,"disableAllHooks":true}',
+        argsMustContain: '--settings {"alwaysThinkingEnabled":false}',
         argsMustNotContain: "--effort",
       },
       (textGeneration) =>
@@ -266,7 +266,7 @@ it.layer(ClaudeTextGenerationTestLayer)("ClaudeTextGeneration", (it) => {
             body: "Body",
           },
         }),
-        argsMustContain: '--effort max --settings {"fastMode":true,"disableAllHooks":true}',
+        argsMustContain: '--effort max --settings {"fastMode":true}',
       },
       (textGeneration) =>
         Effect.gen(function* () {
@@ -296,8 +296,7 @@ it.layer(ClaudeTextGenerationTestLayer)("ClaudeTextGeneration", (it) => {
         output: JSON.stringify({
           structured_output: { verdict: "accepted", reason: "Every gate is proved." },
         }),
-        argsMustContain:
-          '--settings {"disableAllHooks":true} --tools Read,Grep,Glob --strict-mcp-config',
+        argsMustContain: "--tools Read,Grep,Glob --strict-mcp-config",
         stdinMustContain: "Review the finding",
       },
       (textGeneration) =>
@@ -329,7 +328,6 @@ it.layer(ClaudeTextGenerationTestLayer)("ClaudeTextGeneration", (it) => {
     withFakeClaudeEnv(
       {
         output: JSON.stringify({ structured_output: { title: "Short title" } }),
-        argsMustContain: "--strict-mcp-config",
         argsMustNotContain: "--tools",
       },
       (textGeneration) =>

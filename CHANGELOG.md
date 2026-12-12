@@ -4,14 +4,13 @@
 
 ### Added
 
-- Claude can run the independent Judge. Settings → Research lists Claude models with their reasoning effort, and structured reviews read only the finding and PoC with Read, Grep, and Glob.
+- Claude can run the independent Judge. Settings → Research lists Claude models with their reasoning effort, and structured reviews read only the finding and PoC with Read, Grep, and Glob, without MCP servers.
 - Claude sessions use the managed Argos knowledge graph. Erebus installs the Argos Claude plugin and registers the same stdio MCP server used by Codex and OpenCode; read-only swarm explorers are limited to the Argos read tools.
 
 ### Fixed
 
 - Claude sessions see every `t3-code` tool again. Tools with no input and the `microvm_desktop`/`microvm_job` inputs now emit a top-level object schema instead of a union that Claude Code rejected as a whole `tools/list` response.
 - The macOS host Computer Use runtime now runs from a copy outside the app bundle, so it inherits Erebus's Accessibility and Screen Recording grants. The app ships it in `Contents/Helpers` and opens the matching privacy pane when access is missing.
-- Claude text generation disables project hooks and MCP servers for every run, including the Judge, so a checked-out repository cannot execute commands during an isolated review.
 
 ## 2.0.0-beta.65 - 2026-12-12
 

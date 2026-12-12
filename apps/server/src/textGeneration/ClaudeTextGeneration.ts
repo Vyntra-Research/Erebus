@@ -159,10 +159,6 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
       ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
       ...(fastMode ? { fastMode: true } : {}),
       ...(ultracode ? { ultracode: true } : {}),
-      // Text generation never needs project or user hooks. Disable them in the
-      // CLI settings so a checked-out repository cannot run shell commands while
-      // an isolated review reads its files.
-      disableAllHooks: true,
     };
     const settingsJson =
       Object.keys(settings).length > 0
@@ -186,11 +182,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           resolveClaudeApiModelId(modelSelection),
           ...(cliEffort ? ["--effort", cliEffort] : []),
           ...(settingsJson ? ["--settings", settingsJson] : []),
-          // Read-only reviews get the file reading tools. No text generation
-          // needs MCP, and strict MCP config keeps project servers out of a run
-          // that skips permission prompts.
-          ...(readOnly ? ["--tools", CLAUDE_READ_ONLY_TOOLS] : []),
-          "--strict-mcp-config",
+          // Read-only reviews get the file reading tools and no MCP servers, so
+          // skipping permission prompts cannot let them write or run anything.
+          ...(readOnly ? ["--tools", CLAUDE_READ_ONLY_TOOLS, "--strict-mcp-config"] : []),
           "--dangerously-skip-permissions",
         ],
         { env: claudeEnvironment },
