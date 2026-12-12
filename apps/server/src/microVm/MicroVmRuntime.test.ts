@@ -203,7 +203,7 @@ describe("resolveMicrosandboxBinaryPaths", () => {
         libkrunfwPath: NodePath.join(packageDirectory, "lib", "libkrunfw.dll"),
       });
     } finally {
-      await NodeFSP.rm(directory, { recursive: true, force: true });
+      await NodeFSP.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 
@@ -234,7 +234,7 @@ describe("resolveMicrosandboxBinaryPaths", () => {
         libkrunfwPath: NodePath.join(packageDirectory, "lib", "libkrunfw.5.dylib"),
       });
     } finally {
-      await NodeFSP.rm(directory, { recursive: true, force: true });
+      await NodeFSP.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 
@@ -268,7 +268,7 @@ describe("resolveMicrosandboxBinaryPaths", () => {
         libkrunfwPath: NodePath.join(packageDirectory, "lib", "libkrunfw.so.5.6.1"),
       });
     } finally {
-      await NodeFSP.rm(directory, { recursive: true, force: true });
+      await NodeFSP.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 
@@ -310,7 +310,7 @@ describe("materializeWindowlessWindowsExecutable", () => {
       expect(copied).toEqual(original);
       expect(await NodeFSP.readFile(source)).toEqual(original);
     } finally {
-      await NodeFSP.rm(directory, { recursive: true, force: true });
+      await NodeFSP.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 
@@ -329,7 +329,7 @@ describe("materializeWindowlessWindowsExecutable", () => {
 
       expect(await NodeFSP.readFile(destination)).toEqual(first);
     } finally {
-      await NodeFSP.rm(directory, { recursive: true, force: true });
+      await NodeFSP.rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   });
 });
