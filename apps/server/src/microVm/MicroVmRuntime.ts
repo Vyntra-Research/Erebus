@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
 import {
@@ -707,6 +708,37 @@ const hasErrorCode = (error: unknown, code: string): boolean =>
   "code" in error &&
   (error as { readonly code?: unknown }).code === code;
 
+const UNVERIFIABLE_RUNTIME_PROCESS = "its recorded runtime process could not be verified";
+
+/**
+ * Microsandbox refuses to delete a terminal sandbox when a recycled protected
+ * process now owns its recorded runtime PID. The runtime child always runs at
+ * the server's integrity level, so that process cannot be the guest runtime.
+ * Drop only the stale PID from the catalog and let Microsandbox finish removal.
+ */
+const clearStaleRuntimePid = (home: string, name: string): void => {
+  const databasePath = NodePath.join(home, "db", "msb.db");
+  if (!NodeFS.existsSync(databasePath)) return;
+  const database = new NodeSqlite.DatabaseSync(databasePath);
+  try {
+    database.exec("PRAGMA busy_timeout = 5000");
+    database
+      .prepare(
+        `UPDATE run SET pid = NULL
+          WHERE id = (
+            SELECT run.id FROM run
+            JOIN sandbox ON sandbox.id = run.sandbox_id
+            WHERE sandbox.name = ?
+            ORDER BY run.id DESC
+            LIMIT 1
+          )`,
+      )
+      .run(name);
+  } finally {
+    database.close();
+  }
+};
+
 const removableWithoutForce = new Set<Microsandbox.SandboxStatus>([
   "created",
   "stopped",
@@ -1200,7 +1232,27 @@ export const make = Effect.fn("MicroVmRuntime.make")(function* (stateDir: string
               `${current.name} is ${current.status}; pass force=true to remove an active microVM.`,
             );
           }
-          await current.destroy({ force: input.force ?? false });
+          try {
+            await current.destroy({ force: input.force ?? false });
+          } catch (error) {
+            if (
+              platform !== "win32" ||
+              !removableWithoutForce.has(current.status) ||
+              !errorDetail(error).includes(UNVERIFIABLE_RUNTIME_PROCESS)
+            ) {
+              throw error;
+            }
+            try {
+              clearStaleRuntimePid(home, input.name);
+            } catch (cleanupError) {
+              throw new Error(
+                `${errorDetail(error)} Clearing the stale runtime PID also failed: ${errorDetail(cleanupError)}`,
+                { cause: cleanupError },
+              );
+            }
+            const refreshed = await handle.refresh();
+            await refreshed.destroy({ force: input.force ?? false });
+          }
           liveSandboxes.delete(liveSandboxKey(home, input.name));
         }),
       ),
