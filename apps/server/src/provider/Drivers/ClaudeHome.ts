@@ -1,10 +1,21 @@
 import * as NodeOS from "node:os";
 
+import type { Settings } from "@anthropic-ai/claude-agent-sdk";
 import type { ClaudeSettings } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
 import { expandHomePath } from "../../pathExpansion.ts";
+
+/**
+ * Restrictive session settings for Erebus Claude agents. The project CLAUDE.md
+ * and permissions still load, but a checked-out target cannot run hooks or
+ * bring its own MCP servers before the agent reads it.
+ */
+export const CLAUDE_SESSION_SETTINGS = {
+  disableAllHooks: true,
+  enableAllProjectMcpServers: false,
+} as const satisfies Settings;
 
 /**
  * Erebus owns its provider homes. A blank `homePath` means the isolated

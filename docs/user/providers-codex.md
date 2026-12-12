@@ -42,6 +42,8 @@ Erebus loads its research skills as a local Claude Code plugin and connects the 
 
 A Claude.ai sign-in also carries the account's claude.ai connectors, such as Gmail, Google Drive, and Calendar. Erebus agents read untrusted target content, so Erebus starts Claude with those connectors off. Set `ENABLE_CLAUDEAI_MCP_SERVERS=true` in the instance's environment variables to turn them on.
 
+Erebus loads the project's `CLAUDE.md` and permission settings, but disables Claude Code hooks and uses only the MCP servers Erebus passes. Project `.mcp.json` and plugin MCP definitions are ignored, so checking out a target repository cannot start its hooks or MCP servers before the agent reads it.
+
 Switching between Codex, OpenCode, and Claude keeps the Erebus thread and workspace. The next request starts or resumes a session for the selected provider with the bounded conversation context needed to continue.
 
 ## Codex profiles

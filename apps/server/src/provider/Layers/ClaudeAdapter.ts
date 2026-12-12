@@ -85,7 +85,11 @@ import { EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS } from "../../research/researchTo
 import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
 import { buildErebusHarnessInstructions } from "../CodexDeveloperInstructions.ts";
 import { resolveClaudeSdkExecutablePath } from "../Drivers/ClaudeExecutable.ts";
-import { makeClaudeEnvironment, withClaudeAiConnectorsOff } from "../Drivers/ClaudeHome.ts";
+import {
+  CLAUDE_SESSION_SETTINGS,
+  makeClaudeEnvironment,
+  withClaudeAiConnectorsOff,
+} from "../Drivers/ClaudeHome.ts";
 import {
   getClaudeModelCapabilities,
   isClaudeUltracodeEffort,
@@ -4298,6 +4302,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
       };
       const permissionMode = runtimeModeToPermission[input.runtimeMode];
       const settings = {
+        ...CLAUDE_SESSION_SETTINGS,
         ...(typeof thinking === "boolean" ? { alwaysThinkingEnabled: thinking } : {}),
         ...(fastMode ? { fastMode: true } : {}),
         ...(ultracode ? { ultracode: true } : {}),
@@ -4357,6 +4362,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             }
           : {}),
         settingSources: [...CLAUDE_SETTING_SOURCES],
+        strictMcpConfig: true,
         // `ultracode` is a Claude Code setting, not an API effort level. It is
         // normalized to `xhigh` above and paired with `settings.ultracode`.
         ...(effectiveEffort
@@ -4368,7 +4374,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         ...(permissionMode === "bypassPermissions"
           ? { allowDangerouslySkipPermissions: true }
           : {}),
-        ...(Object.keys(settings).length > 0 ? { settings } : {}),
+        settings,
         ...(existingResumeSessionId ? { resume: existingResumeSessionId } : {}),
         ...(newSessionId ? { sessionId: newSessionId } : {}),
         includePartialMessages: true,
