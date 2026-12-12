@@ -38,7 +38,7 @@ $env:CLAUDE_CONFIG_DIR="$env:USERPROFILE\.erebus\userdata\providers\claude"; cla
 
 The provider status shows the effective command when the directory is signed out. Claude Code keeps a separate login for each configuration directory, including its macOS Keychain entry, so signing in here does not change your own Claude Code login. To use an Anthropic API key or a cloud provider instead, set `ANTHROPIC_API_KEY`, `CLAUDE_CODE_USE_BEDROCK`, or `CLAUDE_CODE_USE_VERTEX` with its credentials in the instance's environment variables.
 
-Erebus loads its research skills as a local Claude Code plugin and connects the same Erebus MCP tools that OpenCode receives: the collaborative browser, web evidence, microVMs, research findings, co-agents, and swarms. Claude keeps its own plan mode. The Judge still needs a Codex or OpenCode model.
+Erebus loads its research skills as a local Claude Code plugin, connects the same Erebus MCP tools that OpenCode receives: the collaborative browser, web evidence, microVMs, research findings, co-agents, and swarms, and installs the managed Argos memory. Claude keeps its own plan mode. The Judge can use a Codex, OpenCode, or Claude model.
 
 A Claude.ai sign-in also carries the account's claude.ai connectors, such as Gmail, Google Drive, and Calendar. Erebus agents read untrusted target content, so Erebus starts Claude with those connectors off. Set `ENABLE_CLAUDEAI_MCP_SERVERS=true` in the instance's environment variables to turn them on.
 
