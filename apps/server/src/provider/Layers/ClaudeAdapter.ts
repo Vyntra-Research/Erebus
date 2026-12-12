@@ -8,6 +8,7 @@
  */
 import {
   type CanUseTool,
+  type McpStdioServerConfig,
   query,
   type Options as ClaudeQueryOptions,
   type PermissionMode,
@@ -76,6 +77,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import { MANAGED_ARGOS_MCP_SERVER_NAME, MANAGED_ARGOS_READ_TOOLS } from "../../argosToolPolicy.ts";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { ServerConfig } from "../../config.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
@@ -345,9 +347,29 @@ export interface ClaudeAdapterLiveOptions {
   readonly nativeEventLogger?: EventNdjsonLogger;
   /** Local Claude Code plugins, such as the managed Erebus research skills. */
   readonly pluginPaths?: ReadonlyArray<string>;
+  /** Local stdio MCP servers started with each session, such as the managed Argos server. */
+  readonly mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
   readonly researchToolController?: ResearchToolControllerShape;
   readonly coagentToolController?: CoagentToolControllerShape;
   readonly getAgentPersonaDeveloperInstructions?: () => Effect.Effect<string>;
+}
+
+/** Claude Code exposes a server's tools as `mcp__<server>__<tool>`. */
+const MANAGED_ARGOS_CLAUDE_TOOL_PREFIX = `mcp__${MANAGED_ARGOS_MCP_SERVER_NAME}__`;
+const MANAGED_ARGOS_READ_TOOL_SET: ReadonlySet<string> = new Set(MANAGED_ARGOS_READ_TOOLS);
+
+/** The Erebus HTTP MCP servers bound to one provider session. */
+function erebusMcpServers(
+  session: McpProviderSession.McpProviderSessionConfig,
+  researchFallbackEndpoint: string | undefined,
+) {
+  const headers = { Authorization: session.authorizationHeader };
+  return {
+    "t3-code": { type: "http" as const, url: session.endpoint, headers },
+    ...(researchFallbackEndpoint
+      ? { "erebus-research": { type: "http" as const, url: researchFallbackEndpoint, headers } }
+      : {}),
+  };
 }
 
 function isUuid(value: string): boolean {
@@ -4144,6 +4166,19 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         }
 
         const runtimeMode = input.runtimeMode ?? "full-access";
+        if (runtimeMode === "read-only" && toolName.startsWith(MANAGED_ARGOS_CLAUDE_TOOL_PREFIX)) {
+          // A read-only thread (a swarm explorer) has no one to answer a prompt.
+          // Approve the Argos read tools directly and refuse every write tool,
+          // matching the Codex and OpenCode explorer policy.
+          return MANAGED_ARGOS_READ_TOOL_SET.has(
+            toolName.slice(MANAGED_ARGOS_CLAUDE_TOOL_PREFIX.length),
+          )
+            ? ({ behavior: "allow", updatedInput: toolInput } satisfies PermissionResult)
+            : ({
+                behavior: "deny",
+                message: "Read-only threads may only use the Argos read tools.",
+              } satisfies PermissionResult);
+        }
         if (runtimeMode === "full-access") {
           return {
             behavior: "allow",
@@ -4384,27 +4419,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         env: withClaudeAiConnectorsOff(claudeEnvironment),
         additionalDirectories,
         ...(Object.keys(extraArgs).length > 0 ? { extraArgs } : {}),
-        ...(mcpSession
+        ...(mcpSession || options?.mcpServers
           ? {
               mcpServers: {
-                "t3-code": {
-                  type: "http",
-                  url: mcpSession.endpoint,
-                  headers: {
-                    Authorization: mcpSession.authorizationHeader,
-                  },
-                },
-                ...(researchFallbackEndpoint
-                  ? {
-                      "erebus-research": {
-                        type: "http" as const,
-                        url: researchFallbackEndpoint,
-                        headers: {
-                          Authorization: mcpSession.authorizationHeader,
-                        },
-                      },
-                    }
-                  : {}),
+                ...options?.mcpServers,
+                ...(mcpSession ? erebusMcpServers(mcpSession, researchFallbackEndpoint) : {}),
               },
             }
           : {}),
