@@ -51,7 +51,11 @@ function resolveBinaryPath(): string | undefined {
   const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   if (resourcesPath) {
     for (const binaryName of BINARY_NAMES) {
-      candidates.push(NodePath.join(resourcesPath, "computer-use", binaryName));
+      candidates.push(
+        // The packaged macOS app ships the runtime in Contents/Helpers.
+        NodePath.join(resourcesPath, "..", "Helpers", binaryName),
+        NodePath.join(resourcesPath, "computer-use", binaryName),
+      );
     }
   }
   for (const binaryName of BINARY_NAMES) {

@@ -10,7 +10,7 @@ use objc2::runtime::AnyClass;
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
     CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo,
-    CGImageByteOrderInfo, CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess,
+    CGImageByteOrderInfo, CGPreflightScreenCaptureAccess,
 };
 use objc2_foundation::NSError;
 use objc2_screen_capture_kit::{
@@ -22,18 +22,19 @@ use crate::screenshot::Captured;
 
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(5);
 
-static REQUEST_ONCE: Once = Once::new();
+static SETTINGS_ONCE: Once = Once::new();
 
+/// Only checks access. Requesting it here (`CGRequestScreenCaptureAccess`) would register
+/// this helper with TCC as a separate app instead of letting it inherit the grant from
+/// Erebus; see `ax::require_trusted`.
 fn require_screen_recording() -> Result<(), ToolError> {
     if CGPreflightScreenCaptureAccess() {
         return Ok(());
     }
-    REQUEST_ONCE.call_once(|| {
-        CGRequestScreenCaptureAccess();
-    });
+    SETTINGS_ONCE.call_once(|| crate::mac::ax::open_privacy_settings("Privacy_ScreenCapture"));
     Err(ToolError::new(
         "screen_recording_permission",
-        "macOS Screen Recording access is required for screenshots. Allow Erebus in System Settings > Privacy & Security > Screen & System Audio Recording, then restart Erebus.",
+        "macOS Screen Recording access is required for screenshots. Turn on Erebus in System Settings > Privacy & Security > Screen & System Audio Recording, adding it with + if it is not listed, then restart Erebus.",
     ))
 }
 

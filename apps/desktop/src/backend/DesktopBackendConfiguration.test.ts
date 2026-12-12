@@ -201,6 +201,84 @@ describe("DesktopBackendConfiguration", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  const resolveComputerUseWith = (
+    baseDir: string,
+    options: { readonly platform: NodeJS.Platform; readonly resourcesPath: string },
+  ) =>
+    Effect.gen(function* () {
+      const configuration = yield* DesktopBackendConfiguration.DesktopBackendConfiguration;
+      const environment = yield* DesktopEnvironment.DesktopEnvironment;
+      const config = yield* configuration.resolvePrimary;
+      return { computerUsePath: config.bootstrap.computerUsePath, environment };
+    }).pipe(
+      Effect.provide(
+        DesktopBackendConfiguration.layer.pipe(
+          Layer.provideMerge(serverExposureLayer),
+          Layer.provideMerge(DesktopAppSettings.layerTest()),
+          Layer.provideMerge(DesktopWslEnvironment.layerTest()),
+          Layer.provideMerge(DesktopWslServerTree.layerTest()),
+          Layer.provideMerge(
+            makeEnvironmentLayer(baseDir, {
+              appPath: `${options.resourcesPath}/app.asar`,
+              platform: options.platform,
+              resourcesPath: options.resourcesPath,
+            }),
+          ),
+        ),
+      ),
+    );
+
+  it.effect("runs the packaged macOS Computer Use runtime from a copy outside the bundle", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-backend-config-test-",
+      });
+      const contents = path.join(baseDir, "Erebus.app", "Contents");
+      const resourcesPath = path.join(contents, "Resources");
+      const bundledPath = path.join(contents, "Helpers", "erebus-computer-use");
+      yield* fileSystem.makeDirectory(path.dirname(bundledPath), { recursive: true });
+      yield* fileSystem.writeFileString(bundledPath, "runtime v1");
+
+      const first = yield* resolveComputerUseWith(baseDir, { platform: "darwin", resourcesPath });
+      const stagedPath = path.join(
+        first.environment.stateDir,
+        "computer-use",
+        "erebus-computer-use",
+      );
+      assert.equal(first.computerUsePath, stagedPath);
+      assert.equal(yield* fileSystem.readFileString(stagedPath), "runtime v1");
+      const stagedInfo = yield* fileSystem.stat(stagedPath);
+      assert.equal(stagedInfo.mode & 0o111, 0o111);
+
+      yield* fileSystem.writeFileString(bundledPath, "runtime v2");
+      const second = yield* resolveComputerUseWith(baseDir, { platform: "darwin", resourcesPath });
+      assert.equal(second.computerUsePath, stagedPath);
+      assert.equal(yield* fileSystem.readFileString(stagedPath), "runtime v2");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("runs the packaged Windows Computer Use runtime from the resources directory", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-desktop-backend-config-test-",
+      });
+      const resourcesPath = path.join(baseDir, "resources");
+      const bundledPath = path.join(resourcesPath, "computer-use", "erebus-computer-use.exe");
+      yield* fileSystem.makeDirectory(path.dirname(bundledPath), { recursive: true });
+      yield* fileSystem.writeFileString(bundledPath, "runtime");
+
+      const resolved = yield* resolveComputerUseWith(baseDir, { platform: "win32", resourcesPath });
+      assert.equal(resolved.computerUsePath, bundledPath);
+      assert.isFalse(
+        yield* fileSystem.exists(path.join(resolved.environment.stateDir, "computer-use")),
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("resolveWsl reuses the primary's bootstrap token", () =>
     withHarness(
       Effect.gen(function* () {

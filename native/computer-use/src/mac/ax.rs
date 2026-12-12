@@ -1,21 +1,22 @@
 //! macOS Accessibility: element access, the indexed tree, and element actions.
 
 use std::ffi::c_void;
+use std::process::Command;
 use std::ptr::{self, NonNull};
 use std::sync::Once;
+use std::thread;
 
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize,
+    CFArray, CFBoolean, CFNumber, CFRetained, CFString, CFType, CGPoint, CGSize,
 };
 
 use crate::mac::ffi::{
     _AXUIElementGetWindow, AX_ERROR_API_DISABLED, AX_SUCCESS, AX_VALUE_AX_ERROR, AX_VALUE_CG_POINT,
-    AX_VALUE_CG_SIZE, AXError, AXIsProcessTrusted, AXIsProcessTrustedWithOptions,
-    AXUIElementCopyActionNames, AXUIElementCopyAttributeValue,
-    AXUIElementCopyMultipleAttributeValues, AXUIElementCreateApplication,
-    AXUIElementCreateSystemWide, AXUIElementGetTypeID, AXUIElementIsAttributeSettable,
-    AXUIElementPerformAction, AXUIElementSetAttributeValue, AXUIElementSetMessagingTimeout,
-    AXValueGetType, AXValueGetTypeID, AXValueGetValue, CFGetTypeID, kAXTrustedCheckOptionPrompt,
+    AX_VALUE_CG_SIZE, AXError, AXIsProcessTrusted, AXUIElementCopyActionNames,
+    AXUIElementCopyAttributeValue, AXUIElementCopyMultipleAttributeValues,
+    AXUIElementCreateApplication, AXUIElementCreateSystemWide, AXUIElementGetTypeID,
+    AXUIElementIsAttributeSettable, AXUIElementPerformAction, AXUIElementSetAttributeValue,
+    AXUIElementSetMessagingTimeout, AXValueGetType, AXValueGetTypeID, AXValueGetValue, CFGetTypeID,
 };
 use crate::protocol::ToolError;
 use crate::requests::{sanitize, truncate};
@@ -26,11 +27,16 @@ const DOCUMENT_TEXT_LIMIT: usize = 20_000;
 /// Upper bound for one accessibility request, so an unresponsive app cannot stall the runtime.
 const MESSAGING_TIMEOUT_SECONDS: f32 = 2.0;
 
-static PROMPT_ONCE: Once = Once::new();
+static SETTINGS_ONCE: Once = Once::new();
 static TIMEOUT_ONCE: Once = Once::new();
 
-/// Fails with an actionable error until the user grants Accessibility access. The first
-/// failure also asks macOS to show its permission prompt.
+/// Fails with an actionable error until the user grants Accessibility access to Erebus.
+///
+/// This helper only checks. It must never request access itself
+/// (`AXIsProcessTrustedWithOptions` with the prompt option): a request registers this
+/// executable with TCC under its own path, and that record can take precedence over the
+/// grant the helper otherwise inherits from Erebus, so access stays denied even when Erebus
+/// is allowed. The first failure opens the settings pane instead, which registers nothing.
 pub fn require_trusted() -> Result<(), ToolError> {
     if unsafe { AXIsProcessTrusted() } != 0 {
         TIMEOUT_ONCE.call_once(|| {
@@ -40,13 +46,19 @@ pub fn require_trusted() -> Result<(), ToolError> {
         });
         return Ok(());
     }
-    PROMPT_ONCE.call_once(|| {
-        let key: &CFString = unsafe { kAXTrustedCheckOptionPrompt };
-        let value: &CFType = CFBoolean::new(true);
-        let options = CFDictionary::<CFString, CFType>::from_slices(&[key], &[value]);
-        unsafe { AXIsProcessTrustedWithOptions(CFRetained::as_ptr(&options).as_ptr().cast()) };
-    });
+    SETTINGS_ONCE.call_once(|| open_privacy_settings("Privacy_Accessibility"));
     Err(permission_error())
+}
+
+/// Opens a System Settings > Privacy & Security pane, for example `Privacy_Accessibility`.
+/// Opening a pane does not register anything with TCC.
+pub fn open_privacy_settings(anchor: &str) {
+    let url = format!("x-apple.systempreferences:com.apple.preference.security?{anchor}");
+    if let Ok(mut child) = Command::new("/usr/bin/open").arg(url).spawn() {
+        thread::spawn(move || {
+            let _ = child.wait();
+        });
+    }
 }
 
 pub fn is_trusted() -> bool {
@@ -56,7 +68,7 @@ pub fn is_trusted() -> bool {
 fn permission_error() -> ToolError {
     ToolError::new(
         "accessibility_permission",
-        "macOS Accessibility access is required. Allow Erebus in System Settings > Privacy & Security > Accessibility, then retry.",
+        "macOS Accessibility access is required. Turn on Erebus in System Settings > Privacy & Security > Accessibility (named Device Control and Data Access on macOS 27 and later), adding it with + if it is not listed, then retry.",
     )
 }
 

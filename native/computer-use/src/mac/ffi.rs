@@ -14,11 +14,7 @@ pub const AX_VALUE_AX_ERROR: u32 = 5;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    pub static kAXTrustedCheckOptionPrompt: &'static CFString;
-
     pub fn AXIsProcessTrusted() -> u8;
-    /// `options` is a CFDictionary or null.
-    pub fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
     pub fn AXUIElementCreateApplication(pid: i32) -> *mut CFType;
     pub fn AXUIElementCreateSystemWide() -> *mut CFType;
     pub fn AXUIElementGetTypeID() -> usize;
