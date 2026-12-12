@@ -1,10 +1,16 @@
 # Install Erebus
 
-The current Erebus release targets Windows 10 and newer and current x64 glibc-based Linux distributions. Apple Silicon Macs can build and run Erebus from source. It runs locally with Codex or OpenCode.
+The current Erebus release targets Windows 10 and newer, current x64 glibc-based Linux distributions, and Apple Silicon macOS. It runs locally with Codex or OpenCode.
 
 ## Desktop release
 
-Download the Windows installer or Linux AppImage from [Erebus releases](https://github.com/Vyntra-Research/Erebus/releases).
+Download the Windows installer or Linux AppImage from [Erebus releases](https://github.com/Vyntra-Research/Erebus/releases). Beta releases also publish an unsigned Apple Silicon macOS disk image. It has no update feed, so update it by downloading a newer image or rebuilding from source.
+
+On macOS, remove the quarantine attribute after copying the app from another machine:
+
+```sh
+xattr -dr com.apple.quarantine "/Applications/Erebus (Beta).app"
+```
 
 You need:
 

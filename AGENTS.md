@@ -2,7 +2,7 @@
 
 Erebus is a local research harness for offensive security work. It wraps Codex and OpenCode with a research-oriented UI, durable thread and project history, co-agents, an independent Judge, web capture, and isolated microVMs. It began as a fork of T3 Code; keep the inherited contracts working while removing inherited complexity that does not serve research.
 
-Current release: Windows and x64 Linux desktops with local Codex and OpenCode. Apple Silicon macOS builds and runs from source without a release channel. Mobile, relay, the hosted app, and other provider adapters remain in the tree as dormant code.
+Current release: Windows and x64 Linux desktops with local Codex and OpenCode. Apple Silicon macOS has an unsigned arm64 disk image in beta releases and builds from source; it has no update channel. Mobile, relay, the hosted app, and other provider adapters remain in the tree as dormant code.
 
 ## Rules
 

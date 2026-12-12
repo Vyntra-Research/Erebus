@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.61 - 2026-12-11
+
+### Added
+
+- Every beta release now includes an unsigned Apple Silicon macOS disk image built by the release workflow. It has no update feed or notarization; remove the quarantine attribute before opening it. Source builds remain available.
+
 ## 2.0.0-beta.60 - 2026-12-11
 
 ### Added

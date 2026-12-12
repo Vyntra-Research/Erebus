@@ -19,6 +19,8 @@ Before updating:
 
 An update keeps projects, tasks, settings, native goals, and stored Judge reviews. If the built-in updater fails, download the newer Windows installer or Linux AppImage from [Erebus releases](https://github.com/Vyntra-Research/Erebus/releases).
 
+The unsigned Apple Silicon macOS image has no update feed, so the built-in updater stays disabled there. Download a newer macOS disk image or rebuild from source to update it.
+
 Linux auto-update is available when Erebus runs from its AppImage. Keep the AppImage in a user-writable location so Erebus can replace it after downloading an update. A package-manager installation should be updated through that package manager instead.
 
 Erebus includes the tested Argos 0.1.0 release as an offline fallback. Erebus checks the latest stable Argos release at most once every 24 hours, verifies the exact release asset and SHA-256 digest, and installs it before the next provider environment starts. Settings shows the installed and available versions and can run the same verified update on demand. Erebus retains the active and one previous managed version while preserving every project's `.argos` knowledge database.

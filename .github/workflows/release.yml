@@ -318,16 +318,75 @@ jobs:
             release/${{ needs.metadata.outputs.linux_manifest }}
           if-no-files-found: error
 
+  macos:
+    name: macOS arm64 DMG
+    needs: metadata
+    if: needs.metadata.outputs.release_exists != 'true'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout tested revision
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          submodules: recursive
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@v1
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      - name: Build unsigned macOS disk image
+        env:
+          T3CODE_DESKTOP_VERSION: ${{ needs.metadata.outputs.version }}
+          T3CODE_DESKTOP_OUTPUT_DIR: release
+        run: vp run dist:desktop:dmg:arm64
+
+      - name: Validate macOS release files
+        shell: bash
+        env:
+          VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          set -euo pipefail
+          dmg="release/Erebus-$VERSION-arm64.dmg"
+          zip="release/Erebus-$VERSION-arm64.zip"
+          test -f "$dmg"
+          test -f "$zip"
+          hdiutil verify "$dmg"
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: erebus-macos-arm64-${{ needs.metadata.outputs.version }}
+          path: |
+            release/Erebus-${{ needs.metadata.outputs.version }}-arm64.dmg
+            release/Erebus-${{ needs.metadata.outputs.version }}-arm64.zip
+          if-no-files-found: error
+
   publish:
     name: Publish release
-    needs: [metadata, windows, linux]
+    needs: [metadata, windows, linux, macos]
     if: >-
       ${{
         always() &&
         needs.metadata.result == 'success' &&
         needs.metadata.outputs.release_exists != 'true' &&
         needs.windows.result == 'success' &&
-        needs.linux.result == 'success'
+        needs.linux.result == 'success' &&
+        needs.macos.result == 'success'
       }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -379,11 +438,15 @@ jobs:
             }
           }
           $windowsInstaller = "Erebus-$env:VERSION-x64.exe"
+          $macDmg = "Erebus-$env:VERSION-arm64.dmg"
+          $macZip = "Erebus-$env:VERSION-arm64.zip"
           $required = @(
             "release/$windowsInstaller",
             "release/$windowsInstaller.blockmap",
             "release/$env:WINDOWS_MANIFEST",
             "release/$env:LINUX_MANIFEST",
+            "release/$macDmg",
+            "release/$macZip",
             "release/CHANGELOG.md"
           )
           foreach ($path in $required) {
