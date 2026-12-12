@@ -108,7 +108,7 @@ The unsigned development artifacts are written under `release/`. The Windows ins
 xattr -dr com.apple.quarantine "/Applications/Erebus (Beta).app"
 ```
 
-The macOS build has no update feed, so the built-in updater stays disabled. Rebuild from source to update. Host Computer Use is available only on Windows.
+The macOS build has no update feed, so the built-in updater stays disabled. Rebuild from source to update. Host Computer Use is available only on Windows; agents can still observe and drive the display of a desktop microVM.
 
 ## Next steps
 

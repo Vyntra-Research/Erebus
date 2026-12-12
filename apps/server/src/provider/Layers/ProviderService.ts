@@ -308,8 +308,8 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
     Effect.gen(function* () {
       const previewEnabled = yield* agentBrowserAccessEnabled;
       const webEnabled = yield* webToolsEnabled;
-      const computerEnabled =
-        serverConfig.computerUsePath !== undefined && process.env.EREBUS_COMPUTER_USE !== "0";
+      const computerUseAllowed = process.env.EREBUS_COMPUTER_USE !== "0";
+      const computerEnabled = serverConfig.computerUsePath !== undefined && computerUseAllowed;
       // OpenCode receives Erebus control through MCP. Codex accepts dynamic
       // tools only on thread/start, so an older resumed Codex thread also needs
       // the authenticated fallback when it predates the current toolset.
@@ -329,6 +329,10 @@ const makeProviderService = Effect.fn("makeProviderService")(function* (
       if (previewEnabled) capabilities.add("preview");
       if (webEnabled) capabilities.add("web");
       if (computerEnabled) capabilities.add("computer");
+      // MicroVM Computer Use drives the guest display through the guest agent
+      // and never touches the host, so it follows the microVM tools on every
+      // host rather than the Windows-only host runtime.
+      if (computerUseAllowed) capabilities.add("microVmComputer");
       if (researchFallbackEnabled) capabilities.add("researchFallback");
       const credential = yield* issueMcpCredential({
         threadId: input.threadId,

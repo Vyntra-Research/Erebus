@@ -22,10 +22,10 @@ const decodeWindows = Schema.decodeUnknownEffect(AgentWindows);
 
 const runtimeForComputer = Effect.fn("MicroVmComputerToolkit.runtime")(function* () {
   const invocation = yield* McpInvocationContext.McpInvocationContext;
-  if (!invocation.capabilities.has("computer")) {
+  if (!invocation.capabilities.has("microVmComputer")) {
     return yield* new MicroVmError({
       operation: "computer",
-      detail: "Computer Use is not enabled for this agent session.",
+      detail: "MicroVM Computer Use is not enabled for this agent session.",
     });
   }
   const config = yield* ServerConfig.ServerConfig;
