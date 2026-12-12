@@ -670,7 +670,12 @@ export const ResearchEvaluatorReasoningEffort = Schema.Literals([
 export type ResearchEvaluatorReasoningEffort = typeof ResearchEvaluatorReasoningEffort.Type;
 export const DEFAULT_RESEARCH_EVALUATOR_MODEL = "gpt-daybreak-blue-latest";
 export const DEFAULT_RESEARCH_EVALUATOR_INSTANCE_ID = ProviderInstanceId.make("codex");
-export const ResearchEvaluatorOptionId = Schema.Literals(["reasoningEffort", "variant", "default"]);
+export const ResearchEvaluatorOptionId = Schema.Literals([
+  "reasoningEffort",
+  "effort",
+  "variant",
+  "default",
+]);
 export type ResearchEvaluatorOptionId = typeof ResearchEvaluatorOptionId.Type;
 export const DEFAULT_RESEARCH_EVALUATOR_REASONING_EFFORT: ResearchEvaluatorReasoningEffort =
   "xhigh";

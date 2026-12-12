@@ -39,6 +39,19 @@ function coagentProviderLabel(driver: string): string {
   return "Codex";
 }
 
+/** Providers whose text generation supports the isolated structured review the Judge runs. */
+const JUDGE_PROVIDER_DRIVERS: ReadonlySet<string> = new Set(["codex", "opencode", "claudeAgent"]);
+/** Reasoning option ids the Judge can set, by provider: Codex, Claude, and OpenCode. */
+const JUDGE_OPTION_IDS: ReadonlySet<string> = new Set(["reasoningEffort", "effort", "variant"]);
+
+function judgeOptionId(
+  optionId: string | undefined,
+): "reasoningEffort" | "effort" | "variant" | "default" {
+  return optionId === "reasoningEffort" || optionId === "effort" || optionId === "variant"
+    ? optionId
+    : "default";
+}
+
 function splitModelKey(value: string): { instanceId: ProviderInstanceId; model: string } | null {
   const separator = value.indexOf(MODEL_KEY_SEPARATOR);
   if (separator < 1 || separator === value.length - 1) return null;
@@ -263,7 +276,7 @@ export function ResearchSettings() {
     const models: EvaluatorModelOption[] = [];
     for (const provider of providers) {
       if (
-        (provider.driver !== "codex" && provider.driver !== "opencode") ||
+        !JUDGE_PROVIDER_DRIVERS.has(provider.driver) ||
         !provider.enabled ||
         !provider.installed ||
         provider.availability === "unavailable"
@@ -273,16 +286,14 @@ export function ResearchSettings() {
       for (const model of provider.models) {
         const option = model.capabilities?.optionDescriptors?.find(
           (candidate): candidate is SelectProviderOptionDescriptor =>
-            candidate.type === "select" &&
-            (candidate.id === "reasoningEffort" || candidate.id === "variant"),
+            candidate.type === "select" && JUDGE_OPTION_IDS.has(candidate.id),
         );
         models.push({
           key: modelKey(provider.instanceId, model.slug),
           instanceId: provider.instanceId,
           model: model.slug,
           label: model.name,
-          providerLabel:
-            provider.displayName ?? (provider.driver === "opencode" ? "OpenCode" : "Codex"),
+          providerLabel: provider.displayName ?? coagentProviderLabel(provider.driver),
           option,
         });
       }
@@ -343,12 +354,7 @@ export function ResearchSettings() {
                 const selection = splitModelKey(value);
                 const model = evaluatorModels.find((candidate) => candidate.key === value);
                 if (!selection || !model) return;
-                const optionId =
-                  model.option?.id === "variant"
-                    ? "variant"
-                    : model.option?.id === "reasoningEffort"
-                      ? "reasoningEffort"
-                      : "default";
+                const optionId = judgeOptionId(model.option?.id);
                 const optionValue =
                   model.option?.currentValue ??
                   model.option?.options.find((option) => option.isDefault)?.id ??

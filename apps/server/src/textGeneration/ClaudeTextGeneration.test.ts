@@ -290,6 +290,60 @@ it.layer(ClaudeTextGenerationTestLayer)("ClaudeTextGeneration", (it) => {
     ),
   );
 
+  it.effect("runs structured reviews with read-only tools and returns the decoded verdict", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({
+          structured_output: { verdict: "accepted", reason: "Every gate is proved." },
+        }),
+        argsMustContain: "--tools Read,Grep,Glob --strict-mcp-config",
+        stdinMustContain: "Review the finding",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generateStructured = textGeneration.generateStructured;
+          expect(generateStructured).toBeDefined();
+          if (!generateStructured) return;
+          const verdict = yield* generateStructured({
+            cwd: process.cwd(),
+            prompt: "Review the finding at findings/f.md",
+            outputSchema: Schema.Struct({
+              verdict: Schema.Literals(["accepted", "rejected"]),
+              reason: Schema.String,
+            }),
+            modelSelection: createModelSelection(
+              ProviderInstanceId.make("claudeAgent"),
+              "claude-opus-4-6",
+              [{ id: "effort", value: "high" }],
+            ),
+            timeoutMs: 60_000,
+          });
+
+          expect(verdict).toEqual({ verdict: "accepted", reason: "Every gate is proved." });
+        }),
+    ),
+  );
+
+  it.effect("keeps other Claude text generation free of the read-only tool limit", () =>
+    withFakeClaudeEnv(
+      {
+        output: JSON.stringify({ structured_output: { title: "Short title" } }),
+        argsMustNotContain: "--tools",
+      },
+      (textGeneration) =>
+        textGeneration
+          .generateThreadTitle({
+            cwd: process.cwd(),
+            message: "Title this",
+            modelSelection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-sonnet-4-6",
+            },
+          })
+          .pipe(Effect.map((generated) => expect(generated.title).toBe("Short title"))),
+    ),
+  );
+
   it.effect("generates thread titles through the Claude provider", () =>
     withFakeClaudeEnv(
       {
