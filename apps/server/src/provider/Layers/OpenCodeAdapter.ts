@@ -8,12 +8,14 @@ import {
   type ProviderSession,
   RuntimeItemId,
   RuntimeRequestId,
+  RuntimeTaskId,
   ThreadId,
   type ToolLifecycleItemType,
   TurnId,
   type UserInputQuestion,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Crypto from "effect/Crypto";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -30,6 +32,7 @@ import type {
   OpenCodePart as Part,
   OpenCodePermissionRequest as PermissionRequest,
   OpenCodeQuestionRequest as QuestionRequest,
+  OpenCodeSubagentJob,
 } from "../opencodeClient.ts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
@@ -274,6 +277,15 @@ interface OpenCodeSessionContext {
   readonly sendSemaphore: Semaphore.Semaphore;
   /** Turns deliberately stopped before delivering a newer message. */
   readonly interruptedTurnIds: Set<TurnId>;
+  /** Child-agent jobs already mirrored into the shared task surface. */
+  readonly subagentJobs: Map<string, OpenCodeSubagentJob>;
+  /** Throttle for the job.list probe; undefined allows the first poll immediately. */
+  subagentPollAtMs: number | undefined;
+  subagentPollInFlight: boolean;
+  /** Older OpenCode servers do not implement the experimental job API. */
+  subagentPollingUnsupported: boolean;
+  /** Jobs started before this turn are history, not new Agents rows. */
+  activeTurnStartedAtMs: number | undefined;
   activeTurnId: TurnId | undefined;
   activeAgent: string | undefined;
   activeVariant: string | undefined;
@@ -752,6 +764,126 @@ export function makeOpenCodeAdapter(
     const emit = (event: ProviderRuntimeEvent) =>
       Queue.offer(runtimeEvents, event).pipe(Effect.asVoid);
 
+    const settledSubagentStatus = (
+      status: OpenCodeSubagentJob["status"],
+    ): "idle" | "failed" | "interrupted" =>
+      status === "completed" ? "idle" : status === "error" ? "failed" : "interrupted";
+
+    /**
+     * Mirrors OpenCode child-agent jobs into the shared task surface. Codex
+     * reports these as explicit collabAgent events; OpenCode exposes them only
+     * through the experimental job list, so probe it while a turn is active.
+     */
+    const pollSubagentJobs = Effect.fn("pollSubagentJobs")(function* (
+      context: OpenCodeSessionContext,
+      turnId: TurnId | undefined,
+    ) {
+      if (context.subagentPollingUnsupported || context.activeTurnStartedAtMs === undefined) {
+        return;
+      }
+      const jobs = yield* runOpenCodeSdk("job.list", () =>
+        context.client.job.listSubagents({ sessionID: context.openCodeSessionId }),
+      ).pipe(
+        Effect.catch((error) => {
+          // A 404 means this OpenCode version has no job API; stop probing.
+          // Other failures are transient and should retry on the next event.
+          if (isOpenCodeNotFound(error.cause)) context.subagentPollingUnsupported = true;
+          return Effect.logDebug("OpenCode subagent job listing failed.", {
+            detail: error.message,
+          }).pipe(Effect.as([] as ReadonlyArray<OpenCodeSubagentJob>));
+        }),
+      );
+
+      for (const job of jobs) {
+        if (job.startedAt < context.activeTurnStartedAtMs) continue;
+        const previous = context.subagentJobs.get(job.childSessionID);
+        if (previous?.status === job.status) continue;
+        context.subagentJobs.set(job.childSessionID, job);
+
+        const description = trimText(job.description);
+        const title = trimText(job.title) ?? description ?? job.agent;
+        const role = trimText(job.agent) ?? "subagent";
+        const taskId = RuntimeTaskId.make(job.childSessionID);
+        const base = () =>
+          buildEventBase({
+            threadId: context.session.threadId,
+            ...(turnId ? { turnId } : {}),
+          });
+
+        if (previous === undefined) {
+          yield* emit({
+            ...(yield* base()),
+            type: "task.started",
+            payload: {
+              taskId,
+              ...(description ? { description } : {}),
+              title,
+              role,
+              timelineBypass: true,
+            },
+          });
+        }
+        if (job.status === "running") {
+          if (previous !== undefined) {
+            yield* emit({
+              ...(yield* base()),
+              type: "task.updated",
+              payload: {
+                taskId,
+                status: "running",
+                ...(description ? { description } : {}),
+                title,
+                role,
+                timelineBypass: true,
+              },
+            });
+          }
+          continue;
+        }
+        // The child session stays resumable, so a finished job is idle, not
+        // terminal. This is the same shape Codex uses for a completed child
+        // turn and keeps the agent visible in the Agents surface.
+        yield* emit({
+          ...(yield* base()),
+          type: "task.updated",
+          payload: {
+            taskId,
+            status: settledSubagentStatus(job.status),
+            title,
+            role,
+            timelineBypass: true,
+          },
+        });
+      }
+    });
+
+    const scheduleSubagentPoll = Effect.fn("scheduleSubagentPoll")(function* (
+      context: OpenCodeSessionContext,
+    ) {
+      if (
+        context.subagentPollingUnsupported ||
+        context.subagentPollInFlight ||
+        context.activeTurnStartedAtMs === undefined
+      ) {
+        return;
+      }
+      const now = yield* Clock.currentTimeMillis;
+      if (context.subagentPollAtMs !== undefined && now - context.subagentPollAtMs < 750) {
+        return;
+      }
+      context.subagentPollAtMs = now;
+      context.subagentPollInFlight = true;
+      const turnId = context.activeTurnId;
+      yield* pollSubagentJobs(context, turnId).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            context.subagentPollInFlight = false;
+          }),
+        ),
+        Effect.forkIn(context.sessionScope),
+      );
+    });
+
     const interruptForReplacement = Effect.fn("interruptForReplacement")(function* (
       context: OpenCodeSessionContext,
       turnId: TurnId,
@@ -960,6 +1092,7 @@ export function makeOpenCodeAdapter(
         return;
       }
 
+      yield* scheduleSubagentPoll(context);
       const turnId = turnIdOverride ?? context.activeTurnId;
       yield* writeNativeEventBestEffort(context.session.threadId, {
         observedAt: yield* nowIso,
@@ -1955,6 +2088,11 @@ export function makeOpenCodeAdapter(
           turns: [],
           sendSemaphore: yield* Semaphore.make(1),
           interruptedTurnIds: new Set(),
+          subagentJobs: new Map(),
+          subagentPollAtMs: undefined,
+          subagentPollInFlight: false,
+          subagentPollingUnsupported: false,
+          activeTurnStartedAtMs: undefined,
           activeTurnId: undefined,
           activeAgent: undefined,
           activeVariant: undefined,
@@ -2092,6 +2230,13 @@ export function makeOpenCodeAdapter(
           );
 
           context.activeTurnId = turnId;
+          if (steeringTurnId === undefined) {
+            // A fresh turn starts a new Agents batch. Jobs from earlier turns
+            // stay out of it even if the provider still returns them.
+            context.activeTurnStartedAtMs = yield* Clock.currentTimeMillis;
+            context.subagentJobs.clear();
+            context.subagentPollAtMs = undefined;
+          }
           context.activeAgent = agent ?? (input.interactionMode === "plan" ? "plan" : undefined);
           context.activeVariant = variant;
           yield* updateProviderSession(
@@ -2161,6 +2306,8 @@ export function makeOpenCodeAdapter(
                   }),
             ),
           );
+
+          yield* scheduleSubagentPoll(context);
 
           if (Option.isSome(reconciliationBaseline)) {
             yield* reconcileTurnAfterWait(context, turnId, reconciliationBaseline.value).pipe(

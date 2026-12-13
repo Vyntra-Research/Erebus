@@ -34,6 +34,7 @@ import {
   OpenCodeRuntimeError,
   type OpenCodeRuntimeShape,
 } from "../opencodeRuntime.ts";
+import type { OpenCodeSubagentJob } from "../opencodeClient.ts";
 import {
   appendOpenCodeAssistantTextDelta,
   isOpenCodeNotFound,
@@ -78,6 +79,8 @@ const runtimeMock = {
     messagesAfterPrompt: null as MessageEntry[] | null,
     subscribedEvents: [] as unknown[],
     eventStreamWaitsForAbort: false,
+    subagentJobs: [] as OpenCodeSubagentJob[],
+    subagentJobListCalls: 0,
     sessionGetIds: [] as string[],
     missingSessionIds: new Set<string>(),
     transientErrorSessionIds: new Set<string>(),
@@ -113,6 +116,8 @@ const runtimeMock = {
     this.state.messagesAfterPrompt = null;
     this.state.subscribedEvents = [];
     this.state.eventStreamWaitsForAbort = false;
+    this.state.subagentJobs = [];
+    this.state.subagentJobListCalls = 0;
     this.state.sessionGetIds.length = 0;
     this.state.missingSessionIds.clear();
     this.state.transientErrorSessionIds.clear();
@@ -263,6 +268,12 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntimeShape = {
             targetIndex >= 0
               ? runtimeMock.state.messages.slice(0, targetIndex + 1)
               : runtimeMock.state.messages;
+        },
+      },
+      job: {
+        listSubagents: async () => {
+          runtimeMock.state.subagentJobListCalls += 1;
+          return runtimeMock.state.subagentJobs;
         },
       },
       event: {
@@ -1408,6 +1419,62 @@ it.layer(OpenCodeAdapterTestLayer)("OpenCodeAdapterLive", (it) => {
       NodeAssert.equal(runtimeMock.state.waitCalls.length >= 1, true);
       const prompts = runtimeMock.state.promptCalls as Array<{ readonly delivery?: string }>;
       NodeAssert.equal(prompts.at(-1)?.delivery, "queue");
+    }),
+  );
+
+  it.effect("mirrors OpenCode subagent jobs into the shared task surface", () =>
+    Effect.gen(function* () {
+      const adapter = yield* OpenCodeAdapter;
+      const threadId = asThreadId("thread-opencode-subagents");
+      runtimeMock.state.subagentJobs = [
+        {
+          childSessionID: "ses_child",
+          agent: "general",
+          description: "Inspect the target",
+          status: "completed",
+          startedAt: 1_900_000_000_000,
+        },
+      ];
+      const taskEventsFiber = yield* adapter.streamEvents.pipe(
+        Stream.filter((event) => event.type === "task.started" || event.type === "task.updated"),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+      yield* adapter.startSession({
+        provider: ProviderDriverKind.make("opencode"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({
+        threadId,
+        input: "Delegate this check",
+        modelSelection: createModelSelection(ProviderInstanceId.make("opencode"), "openai/gpt-5"),
+      });
+      const events = Array.from(
+        yield* Fiber.join(taskEventsFiber).pipe(Effect.timeout("2 seconds")),
+      );
+      const started = events.find((event) => event.type === "task.started");
+      const settled = events.find((event) => event.type === "task.updated");
+      NodeAssert.equal(started?.type, "task.started");
+      NodeAssert.equal(
+        started?.type === "task.started" ? started.payload.taskId : undefined,
+        "ses_child",
+      );
+      NodeAssert.equal(
+        started?.type === "task.started" ? started.payload.title : undefined,
+        "Inspect the target",
+      );
+      NodeAssert.equal(
+        started?.type === "task.started" ? started.payload.role : undefined,
+        "general",
+      );
+      NodeAssert.equal(settled?.type, "task.updated");
+      NodeAssert.equal(
+        settled?.type === "task.updated" ? settled.payload.status : undefined,
+        "idle",
+      );
+      NodeAssert.equal(runtimeMock.state.subagentJobListCalls >= 1, true);
     }),
   );
 

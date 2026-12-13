@@ -217,6 +217,16 @@ export interface OpenCodeSessionImportInput {
   };
 }
 
+/** One child-agent job owned by the root OpenCode session. */
+export interface OpenCodeSubagentJob {
+  readonly childSessionID: string;
+  readonly agent: string;
+  readonly description: string;
+  readonly title?: string;
+  readonly status: "running" | "completed" | "error" | "cancelled";
+  readonly startedAt: number;
+}
+
 /**
  * Maps Erebus history to the provider's native message shape. The provider
  * stores message ids in a global primary key, so every imported message id is
@@ -291,6 +301,11 @@ export interface OpenCodeCompatClient {
         readonly oauth?: false;
       };
     }) => Promise<void>;
+  };
+  readonly job: {
+    readonly listSubagents: (input: {
+      readonly sessionID: string;
+    }) => Promise<ReadonlyArray<OpenCodeSubagentJob>>;
   };
   readonly event: {
     readonly subscribe: (
@@ -1091,6 +1106,29 @@ export function makeOpenCodeClient(input: {
           location: { directory: input.directory },
           config: mcp.config,
         });
+      },
+    },
+    job: {
+      listSubagents: async ({ sessionID }) => {
+        const jobs = await client.experimental.job.list({
+          sessionID,
+          kind: "subagent",
+          descendants: true,
+        });
+        return jobs.flatMap((job) =>
+          job.kind === "subagent"
+            ? [
+                {
+                  childSessionID: job.childSessionID,
+                  agent: job.agent,
+                  description: job.description,
+                  ...(job.title ? { title: job.title } : {}),
+                  status: job.status,
+                  startedAt: job.time.started,
+                },
+              ]
+            : [],
+        );
       },
     },
     event: {
