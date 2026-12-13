@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -249,8 +250,13 @@ describe("DesktopBackendConfiguration", () => {
       );
       assert.equal(first.computerUsePath, stagedPath);
       assert.equal(yield* fileSystem.readFileString(stagedPath), "runtime v1");
-      const stagedInfo = yield* fileSystem.stat(stagedPath);
-      assert.equal(stagedInfo.mode & 0o111, 0o111);
+      // The macOS runtime copy must stay executable. NTFS does not map POSIX
+      // mode bits, so this assertion only has meaning on a POSIX host.
+      const hostPlatform = yield* HostProcessPlatform;
+      if (hostPlatform !== "win32") {
+        const stagedInfo = yield* fileSystem.stat(stagedPath);
+        assert.equal(stagedInfo.mode & 0o111, 0o111);
+      }
 
       yield* fileSystem.writeFileString(bundledPath, "runtime v2");
       const second = yield* resolveComputerUseWith(baseDir, { platform: "darwin", resourcesPath });
