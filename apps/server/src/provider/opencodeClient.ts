@@ -1124,7 +1124,12 @@ export function makeOpenCodeClient(input: {
                   description: job.description,
                   ...(job.title ? { title: job.title } : {}),
                   status: job.status,
-                  startedAt: job.time.started,
+                  // The API normally reports epoch milliseconds. Tolerate a
+                  // seconds-based runtime without dropping every new job.
+                  startedAt:
+                    job.time.started < 1_000_000_000_000
+                      ? job.time.started * 1_000
+                      : job.time.started,
                 },
               ]
             : [],
