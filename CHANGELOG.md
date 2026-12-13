@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.0-beta.70 - 2026-12-13
+
+### Added
+
+- A global update prompt appears when a newer release is available, with a direct Download action and a follow-up prompt when the installer is ready. The sidebar update button remains available after dismissing it.
+
+### Fixed
+
+- The unsigned macOS build now checks GitHub Releases on the selected update track instead of leaving updates disabled. Downloading saves the macOS disk image to your Downloads folder, tells you the exact path, and opens it so you can drag Erebus to Applications. Windows and Linux keep in-place installation.
+
 ## 2.0.0-beta.69 - 2026-12-12
 
 ### Fixed
