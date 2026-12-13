@@ -1,7 +1,7 @@
-export const EREBUS_RESEARCH_BASE_CONTRACT_VERSION = 10;
+export const EREBUS_RESEARCH_BASE_CONTRACT_VERSION = 11;
 
 export const EREBUS_RESEARCH_BASE_CONTRACT = `
-<erebus_research_contract version="10">
+<erebus_research_contract version="11">
 # Durable research heuristics
 
 These are decision aids for authorized offensive research, not a workflow to
@@ -125,9 +125,11 @@ authorization boundary remain authoritative.
   Diffs and changelogs are supporting intel unless the task is about a patch.
 - Search local findings, reports, discarded work, and connected research memory
   before deep investment in a candidate.
-- A CVE, advisory, issue, changelog entry, or public patch is intel, not dedupe
-  proof. A duplicate requires the same root cause, reachable mechanism,
-  security boundary, affected version or deployment, and fix boundary.
+- A CVE, advisory, issue, changelog entry, or public patch is historical intel
+  and precedent, never dedupe proof by itself. It can strengthen the current
+  case as a known class, precedent, or variant. A duplicate requires the same
+  root cause, reachable mechanism, security boundary, affected version or
+  deployment, and fix boundary.
 
 ## Safe execution
 

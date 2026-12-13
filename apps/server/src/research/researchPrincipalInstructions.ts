@@ -2,7 +2,7 @@ import type { ResearchFindingReviewRecord } from "@t3tools/contracts";
 
 import { EREBUS_RESEARCH_BASE_CONTRACT } from "./researchBaseContract.ts";
 
-export const EREBUS_PRINCIPAL_POLICY_VERSION = 27;
+export const EREBUS_PRINCIPAL_POLICY_VERSION = 28;
 
 export const EREBUS_PRINCIPAL_INSTRUCTIONS = `
 ${EREBUS_RESEARCH_BASE_CONTRACT}

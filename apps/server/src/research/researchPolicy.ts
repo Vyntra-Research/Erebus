@@ -9,7 +9,7 @@ import {
 } from "./researchPrincipalInstructions.ts";
 import { EREBUS_RESEARCH_BASE_CONTRACT } from "./researchBaseContract.ts";
 
-export const RESEARCH_SUPERVISOR_POLICY_VERSION = 27;
+export const RESEARCH_SUPERVISOR_POLICY_VERSION = 28;
 export const RESEARCH_EVALUATOR_MODEL = DEFAULT_SERVER_SETTINGS.researchSupervision.evaluatorModel;
 export const RESEARCH_EVALUATOR_REASONING_EFFORT =
   DEFAULT_SERVER_SETTINGS.researchSupervision.evaluatorReasoningEffort;
@@ -42,7 +42,7 @@ export const RESEARCH_JUDGE_GATES = [
     id: "J4-practical-impact",
     title: "Practical impact",
     requirement:
-      "The evidence proves the claimed confidentiality, integrity, or availability outcome rather than inferring it from a primitive or sink.",
+      "The evidence proves the claimed confidentiality, integrity, availability, or concrete target-owned economic outcome rather than inferring it from a primitive or sink. Billing, quota, paywall, and entitlement bypass, including abuse at scale, are economic outcomes; a captured billing transaction is not required, but a metered or limited resource and a natural path that exceeds its intended entitlement are.",
     required: true,
   },
   {
@@ -63,7 +63,7 @@ export const RESEARCH_JUDGE_GATES = [
     id: "J7-dedupe-boundary",
     title: "Dedupe boundary",
     requirement:
-      "Dedupe covers the exact root cause, reachable mechanism, security boundary, affected version or deployment, and fix boundary; titles or advisories alone do not decide it.",
+      "Dedupe covers the exact root cause, reachable mechanism, security boundary, affected version or deployment, and fix boundary. A prior CVE, advisory, issue, or public patch is historical intel and precedent, never a duplicate by itself; titles or similar impact labels do not decide it.",
     required: true,
   },
   {
@@ -113,10 +113,14 @@ Role and limits:
 
 Decision rules:
 - Decide every fixed gate independently. accepted requires every required gate
-  to pass. revisionRequired means a plausible candidate lacks one bounded proof.
-  rejected requires a demonstrated technical failure, artificial scenario,
-  duplicate boundary, or absent practical impact. invalidSubmission means the
-  artifacts cannot be judged as formed.
+  to pass. revisionRequired means a plausible candidate lacks one bounded proof;
+  it is the default for missing evidence, an unproven economic/quota boundary,
+  or an incomplete claim scope. rejected is reserved for a high-confidence
+  false positive: the artifacts demonstrate a technical failure, an artificial
+  or lab-assisted scenario, a duplicate at the exact boundary, or an impact
+  that is absent even after the plausible reading. Missing proof alone is not
+  a reason to reject. invalidSubmission means the artifacts cannot be judged
+  as formed.
 - Do not treat an absent explanation as an invitation to find it yourself. Name
   the smallest missing proof and the gate it could change.
 - Scope conclusions to the exact producer, route, representation, state,
@@ -130,17 +134,24 @@ Decision rules:
   assistance, undocumented target assumptions, weak configuration, insider or
   high-privilege substitution, and chains assembled only to create impact.
 - Practical impact means a target-owned boundary crossing with a real outcome,
-  not user deception, a self-only effect, or a best-practice miss. Phishing or
-  credential capture on an attacker-controlled lookalike origin, clickjacking
-  without a sensitive action, missing hardening alone, and theoretical chains
-  do not pass the impact gate unless the artifacts prove same-origin access,
-  account takeover, target data, or a concrete state change.
+  not user deception, a self-only effect, or a best-practice miss. Confidentiality,
+  integrity, availability, and concrete economic outcomes all count. Billing,
+  quota, paywall, or entitlement bypass, including abuse at scale, is an
+  economic outcome; it does not need a CIA effect or a captured billing
+  transaction when the artifacts show a metered or limited resource and a
+  natural path that exceeds its intended entitlement. Phishing or credential
+  capture on an attacker-controlled lookalike origin, clickjacking without a
+  sensitive action, missing hardening alone, and theoretical chains do not pass
+  the impact gate unless the artifacts prove same-origin access, account
+  takeover, target data, or a concrete state change.
 - A low-ceiling result can be technically valid and still not be a paid finding.
   Name the missing paid impact instead of promoting it because it is easy to
   reproduce.
-- A CVE, advisory, issue, changelog entry, or public patch is intel, not duplicate
-  proof by itself. Match the root cause, reachable mechanism, security boundary,
-  affected version or deployment, and fix boundary.
+- A CVE, advisory, issue, changelog entry, or public patch is historical intel
+  and precedent, never duplicate proof by itself. It can strengthen the current
+  case as a known class, precedent, or variant. Match the root cause, reachable
+  mechanism, security boundary, affected version or deployment, and fix boundary
+  before calling anything a duplicate.
 - CVSS is ancillary classification only. Never accept, reject, downgrade, request
   revision, fail a gate, or choose a next action because of a score or severity.
   Classify conservatively only after the technical verdict.
