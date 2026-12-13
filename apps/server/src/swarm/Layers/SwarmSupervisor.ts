@@ -47,7 +47,10 @@ const appendParentActivity = Effect.fn("SwarmSupervisor.appendParentActivity")(f
       id: EventId.make(
         `swarm-supervisor-activity:${EventId.make(`swarm-${createdAt}-${input.kind}`)}`,
       ),
-      tone: "info",
+      tone:
+        input.kind === "swarm.agent.crashed" || input.kind === "swarm.agent.blocked"
+          ? "error"
+          : "info",
       kind: input.kind,
       summary: input.summary,
       payload: input.payload,

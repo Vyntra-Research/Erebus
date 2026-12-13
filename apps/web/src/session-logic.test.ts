@@ -1064,6 +1064,30 @@ describe("deriveWorkLogEntries", () => {
     expect(entries.map((entry) => entry.id)).toEqual(["task-progress", "task-complete"]);
   });
 
+  it("keeps swarm delivery rows even though their payload carries an explorer id", () => {
+    const activities: OrchestrationThreadActivity[] = [
+      makeActivity({
+        id: "swarm-delivered",
+        createdAt: "2026-02-23T00:00:02.000Z",
+        kind: "swarm.agent.delivered",
+        summary: "Swarm · Aster delivered Task A: completed",
+        tone: "info",
+        payload: {
+          batchId: "batch-1",
+          agentId: "swarm-child-1",
+          agentName: "Aster",
+          taskId: "task-1",
+          taskTitle: "Task A",
+          status: "completed",
+        },
+      }),
+    ];
+
+    const entries = deriveWorkLogEntries(activities);
+    expect(entries.map((entry) => entry.id)).toEqual(["swarm-delivered"]);
+    expect(entries[0]?.label).toBe("Swarm · Aster delivered Task A: completed");
+  });
+
   it("uses payload summary as label for task entries when available", () => {
     const activities: OrchestrationThreadActivity[] = [
       makeActivity({

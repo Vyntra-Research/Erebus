@@ -386,40 +386,86 @@ const make = Effect.gen(function* () {
       : batches.filter((batch) => batch.id === input.batchId);
   });
 
-  const signalIfIdle = Effect.fn("SwarmToolController.signalIfIdle")(function* (input: {
-    readonly batch: SwarmBatchState;
+  const signalCoordinator = Effect.fn("SwarmToolController.signalCoordinator")(function* (input: {
+    readonly batchId: string;
   }) {
-    const parent = yield* getThreadShell(input.batch.parentThreadId);
-    if (!parent || threadStatus(parent) === "running") return;
-    const deliveries = input.batch.tasks
-      .filter((task) => task.result !== null && task.collectedAt === null)
-      .map((task) => {
-        const agent = input.batch.agents.find(
+    const createdAt = yield* nowIso;
+    // Claim only deliveries that have not been signaled yet. The provider
+    // command below is a normal turn.start, so a running parent receives it
+    // through the same live-follow-up path as a co-agent handback.
+    const claimed = yield* store.mutate(input.batchId, (batch) => {
+      const unsignaled = batch.tasks.filter((task) => {
+        if (task.result === null || task.collectedAt !== null) return false;
+        const agent = batch.agents.find(
           (candidate) => candidate.childThreadId === task.assignedAgentId,
         );
-        return {
-          agentName: agent?.name ?? "Explorer",
-          taskTitle: task.title,
-          status: task.result!.status,
-        };
+        return !agent || agent.signaledAt === null || agent.signaledAt < task.result.deliveredAt;
       });
-    if (deliveries.length === 0) return;
-    const createdAt = yield* nowIso;
-    yield* engine.dispatch({
-      type: "thread.turn.start",
-      commandId: CommandId.make(`swarm-signal:${uuid()}`),
-      threadId: input.batch.parentThreadId,
-      message: {
-        messageId: MessageId.make(`swarm-signal-message:${uuid()}`),
-        role: "user",
-        text: signalMessage({ batchId: input.batch.id, deliveries }),
-        attachments: [],
-      },
-      modelSelection: parent.modelSelection,
-      runtimeMode: parent.runtimeMode,
-      interactionMode: parent.interactionMode,
-      createdAt,
+      if (unsignaled.length === 0) return { batch, result: null };
+      const signaledAgentIds = new Set(unsignaled.map((task) => task.assignedAgentId));
+      const agents = batch.agents.map((agent) =>
+        signaledAgentIds.has(agent.childThreadId) ? { ...agent, signaledAt: createdAt } : agent,
+      );
+      return {
+        batch: { ...batch, agents, updatedAt: createdAt },
+        result: unsignaled,
+      };
     });
+    if (!claimed?.result) return;
+    const signaledAgentIds = new Set(claimed.result.map((task) => task.assignedAgentId));
+    const parent = yield* getThreadShell(claimed.batch.parentThreadId);
+    if (!parent) return;
+    const deliveries = claimed.result.map((task) => {
+      const agent = claimed.batch.agents.find(
+        (candidate) => candidate.childThreadId === task.assignedAgentId,
+      );
+      return {
+        agentName: agent?.name ?? "Explorer",
+        taskTitle: task.title,
+        status: task.result!.status,
+      };
+    });
+    yield* engine
+      .dispatch({
+        type: "thread.turn.start",
+        commandId: CommandId.make(`swarm-signal:${uuid()}`),
+        threadId: claimed.batch.parentThreadId,
+        message: {
+          messageId: MessageId.make(`swarm-signal-message:${uuid()}`),
+          role: "user",
+          text: signalMessage({ batchId: claimed.batch.id, deliveries }),
+          attachments: [],
+        },
+        modelSelection: parent.modelSelection,
+        runtimeMode: parent.runtimeMode,
+        interactionMode: parent.interactionMode,
+        createdAt,
+      })
+      .pipe(
+        Effect.catchCause((cause) =>
+          Effect.gen(function* () {
+            yield* Effect.logWarning("Swarm signal could not be delivered to the coordinator", {
+              batchId: claimed.batch.id,
+              cause: String(cause),
+            });
+            // The delivery itself is already stored and must stay accepted.
+            // Clear the claim so a later delivery can retry the signal.
+            yield* store
+              .mutate(claimed.batch.id, (batch) => ({
+                batch: {
+                  ...batch,
+                  agents: batch.agents.map((agent) =>
+                    signaledAgentIds.has(agent.childThreadId) && agent.signaledAt === createdAt
+                      ? { ...agent, signaledAt: null }
+                      : agent,
+                  ),
+                },
+                result: null,
+              }))
+              .pipe(Effect.ignore);
+          }),
+        ),
+      );
   });
 
   const claimPending = (batch: SwarmBatchState, now: string) => {
@@ -1510,7 +1556,7 @@ const make = Effect.gen(function* () {
         summary: input.summary.slice(0, 500),
       },
     });
-    yield* signalIfIdle({ batch: mutation.result.next.batch });
+    yield* signalCoordinator({ batchId: batch.id });
     return response({
       accepted: true,
       status: "delivered",

@@ -6,6 +6,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  TurnId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -113,6 +114,33 @@ const awaitActivity = (threadId: ThreadId, kind: string) =>
       yield* Effect.yieldNow;
     }
     return yield* Effect.die(`Activity ${kind} did not appear on thread: ${threadId}`);
+  });
+
+const markParentRunning = (threadId: ThreadId, turnId: string) =>
+  Effect.gen(function* () {
+    const engine = yield* OrchestrationEngineService;
+    const projections = yield* ProjectionSnapshotQuery;
+    yield* engine.dispatch({
+      type: "thread.session.set",
+      commandId: CommandId.make(`cmd-swarm-running-${turnId}`),
+      threadId,
+      session: {
+        threadId,
+        status: "running",
+        providerName: "codex",
+        runtimeMode: "full-access",
+        activeTurnId: TurnId.make(turnId),
+        lastError: null,
+        updatedAt: "2026-12-06T12:00:01.000Z",
+      },
+      createdAt: "2026-12-06T12:00:01.000Z",
+    });
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const thread = Option.getOrUndefined(yield* projections.getThreadShellById(threadId));
+      if (thread?.session?.status === "running") return;
+      yield* Effect.yieldNow;
+    }
+    return yield* Effect.die(`Parent session did not become running: ${threadId}`);
   });
 
 const seedParent = (suffix: string) =>
@@ -283,6 +311,41 @@ layer("SwarmToolController", (it) => {
         agentId: secondAgent.agentId,
       });
       assert.isTrue(released.success);
+    }),
+  );
+
+  it.effect("signals a running coordinator without waiting for its turn to end", () =>
+    Effect.gen(function* () {
+      const context = yield* seedParent("running-signal");
+      const controller = yield* SwarmToolController;
+      const started = yield* call(controller, context, "start", {
+        instruction: "Return one bounded result.",
+        tasks: [{ title: "Signaled task", description: "Inspect one surface." }],
+        size: 1,
+      });
+      assert.isTrue(started.success);
+      const agent = (
+        parseResponse(started).batch as {
+          readonly agents: ReadonlyArray<{ readonly agentId: string }>;
+        }
+      ).agents[0]!;
+
+      yield* markParentRunning(context.parentThreadId, "turn-running-signal");
+      const delivered = yield* call(
+        controller,
+        { projectId: context.projectId, threadId: ThreadId.make(agent.agentId), cwd: context.cwd },
+        "deliver",
+        { status: "completed", summary: "Bounded result while the parent runs." },
+      );
+      assert.isTrue(delivered.success);
+      const signal = yield* awaitMessage(context.parentThreadId, /<erebus_swarm_signal /);
+      assert.match(signal.text, /Swarm delivery signal/);
+
+      const projections = yield* ProjectionSnapshotQuery;
+      const parent = Option.getOrUndefined(
+        yield* projections.getThreadShellById(context.parentThreadId),
+      );
+      assert.strictEqual(parent?.session?.status, "running");
     }),
   );
 

@@ -878,6 +878,13 @@ function isAgentTaskStartedActivity(activity: OrchestrationThreadActivity): bool
 }
 
 function isAgentInternalActivity(activity: OrchestrationThreadActivity): boolean {
+  // Swarm lifecycle rows are coordinator-level status lines about the batch
+  // (delivered, collected, crashed), not the explorers' internal work. The
+  // Agents panel owns per-agent detail; the thread keeps the signal where the
+  // coordinator saw it, even though the payload carries the explorer's id.
+  if (activity.kind.startsWith("swarm.")) {
+    return false;
+  }
   const payload =
     activity.payload && typeof activity.payload === "object"
       ? (activity.payload as Record<string, unknown>)

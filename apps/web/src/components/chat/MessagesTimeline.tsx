@@ -56,6 +56,7 @@ import {
   HammerIcon,
   MessageCircleIcon,
   MousePointerClickIcon,
+  NetworkIcon,
   PaintbrushIcon,
   PencilIcon,
   SearchIcon,
@@ -1545,6 +1546,9 @@ const WorkGroupSection = memo(function WorkGroupSection({
     [groupedEntries, isExpandedToolGroupEntry],
   );
   const onlyToolEntries = nonEmptyEntries.every((entry) => workLogEntryIsToolLike(entry));
+  const onlySwarmEntries = nonEmptyEntries.every(
+    (entry) => entry.sourceActivityKind?.startsWith("swarm.") === true,
+  );
   const supervisionSource = nonEmptyEntries.find(
     workLogEntryIsResearchSupervision,
   )?.sourceActivityKind;
@@ -1557,7 +1561,9 @@ const WorkGroupSection = memo(function WorkGroupSection({
           ? nonEmptyEntries.length === 1
             ? "1 tool call"
             : `${nonEmptyEntries.length} tool calls`
-          : "Work Log";
+          : onlySwarmEntries
+            ? "Swarm"
+            : "Work Log";
   const GroupContainer = isExpandedToolGroupEntry ? "div" : "section";
 
   if (nonEmptyEntries.length === 0) return null;
@@ -2322,6 +2328,7 @@ type WorkEntryIconName =
   | "globe"
   | "hammer"
   | "message-circle"
+  | "network"
   | "search"
   | "square-pen"
   | "terminal"
@@ -2347,6 +2354,8 @@ function WorkEntryIconSvg({ name, className }: { name: WorkEntryIconName; classN
       return <HammerIcon className={className} aria-hidden />;
     case "message-circle":
       return <MessageCircleIcon className={className} aria-hidden />;
+    case "network":
+      return <NetworkIcon className={className} aria-hidden />;
     case "search":
       return <SearchIcon className={className} aria-hidden />;
     case "square-pen":
@@ -2633,6 +2642,9 @@ const toolCallExpandedBodyClassName =
   "max-h-64 cursor-text overflow-auto whitespace-pre-wrap break-words font-mono text-secondary-label text-[length:var(--font-size-code,0.6875rem)] leading-relaxed select-text";
 
 function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
+  if (workEntry.sourceActivityKind?.startsWith("swarm.")) {
+    return "network";
+  }
   if (workEntry.sourceActivityKind === "assistant.reasoning") {
     return "brain";
   }
