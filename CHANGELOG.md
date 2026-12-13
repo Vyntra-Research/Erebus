@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-beta.69 - 2026-12-12
+
+### Fixed
+
+- Swarm delivery signals reach the coordinator immediately, including while its turn is still running, instead of waiting for the turn to end. The signal stays a short pointer to `swarm.collect`, so the full results never flood the coordinator's context.
+- The thread timeline shows swarm delivery, collection, crash, and blocked status lines as they happen, under a Swarm label with its own icon. The Agents panel keeps the per-explorer detail.
+
 ## 2.0.0-beta.68 - 2026-12-12
 
 ### Changed
