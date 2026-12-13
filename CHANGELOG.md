@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0-beta.68 - 2026-12-12
+
+### Changed
+
+- The independent Judge recognizes concrete target-owned economic impact, including billing, quota, paywall, and entitlement bypass at scale, without requiring a CIA effect or a captured billing transaction. `rejected` is reserved for high-confidence false positives; missing proof now returns `revisionRequired`.
+- Research agents and the Judge treat CVEs, advisories, issues, changelogs, and public patches as historical intel and precedent, never duplicate proof by themselves. They can strengthen a case as a known class or variant; dedupe still requires the exact root cause, mechanism, boundary, deployment, and fix.
+
 ## 2.0.0-beta.67 - 2026-12-12
 
 ### Added
