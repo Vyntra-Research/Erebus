@@ -6,18 +6,22 @@ import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as References from "effect/References";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient } from "effect/unstable/http";
+import { HttpClient, HttpClientResponse } from "effect/unstable/http";
 
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
@@ -34,6 +38,14 @@ interface UpdatesHarnessOptions {
   readonly setDisableDifferentialDownload?: Effect.Effect<void>;
   readonly stopBackend?: Effect.Effect<void>;
   readonly env?: Record<string, string | undefined>;
+  readonly platform?: NodeJS.Platform;
+  readonly homeDirectory?: string;
+  readonly httpRequest?: (
+    request: import("effect/unstable/http/HttpClientRequest").HttpClientRequest,
+  ) => Effect.Effect<
+    import("effect/unstable/http/HttpClientResponse").HttpClientResponse,
+    import("effect/unstable/http/HttpClientError").HttpClientError
+  >;
 }
 
 const flushCallbacks = Effect.yieldNow;
@@ -51,6 +63,7 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
   const sentStates: DesktopUpdateState[] = [];
   const installEvents: string[] = [];
+  const openPaths: string[] = [];
 
   const addListener = (eventName: string, listener: (...args: readonly unknown[]) => void) => {
     const eventListeners = listeners.get(eventName) ?? new Set();
@@ -158,6 +171,16 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
     on: () => Effect.void,
   } satisfies ElectronApp.ElectronApp["Service"]);
 
+  const shellLayer = Layer.succeed(ElectronShell.ElectronShell, {
+    openExternal: () => Effect.succeed(true),
+    openPath: (path) =>
+      Effect.sync(() => {
+        openPaths.push(path);
+        return true;
+      }),
+    copyText: () => Effect.void,
+  } satisfies ElectronShell.ElectronShell["Service"]);
+
   const stubBackendInstance: DesktopBackendPool.DesktopBackendInstance = {
     id: DesktopBackendPool.PRIMARY_INSTANCE_ID,
     label: Effect.succeed("Windows"),
@@ -177,8 +200,8 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   const environmentLayer = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
-    homeDirectory: `/tmp/t3-desktop-updates-home-${process.pid}`,
-    platform: "darwin",
+    homeDirectory: options.homeDirectory ?? `/tmp/t3-desktop-updates-home-${process.pid}`,
+    platform: options.platform ?? "win32",
     processArch: "x64",
     appVersion: "1.2.3",
     appPath: "/repo",
@@ -238,6 +261,7 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
   const layer = DesktopUpdates.layer.pipe(
     Layer.provideMerge(updaterLayer),
     Layer.provideMerge(appLayer),
+    Layer.provideMerge(shellLayer),
     Layer.provideMerge(windowLayer),
     Layer.provideMerge(backendLayer),
     Layer.provideMerge(DesktopState.layer),
@@ -255,7 +279,7 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
     Layer.provideMerge(
       Layer.succeed(
         HttpClient.HttpClient,
-        HttpClient.make(() => Effect.die("unexpected HTTP request")),
+        HttpClient.make(options.httpRequest ?? (() => Effect.die("unexpected HTTP request"))),
       ),
     ),
   );
@@ -267,6 +291,7 @@ function makeHarness(options: UpdatesHarnessOptions = {}) {
     allowPrerelease: () => allowPrerelease,
     fullChangelog: () => fullChangelog,
     installEvents: () => installEvents,
+    openPaths: () => openPaths,
     listenerCount: () =>
       Array.from(listeners.values()).reduce(
         (total, eventListeners) => total + eventListeners.size,
@@ -355,6 +380,89 @@ describe("DesktopUpdates", () => {
       assert.equal(harness.listenerCount(), 0);
     }).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
+
+  it.effect("checks GitHub on macOS and downloads the installer to Downloads", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const homeDirectory = yield* fileSystem.makeTempDirectoryScoped({
+          prefix: "erebus-manual-update-",
+        });
+        const installerBytes = new TextEncoder().encode("dmg-bytes");
+        const githubRelease = {
+          tag_name: "v1.2.4",
+          body: "### Fixed\n- Faster swarm signals",
+          draft: false,
+          prerelease: true,
+          assets: [
+            {
+              name: "Erebus-1.2.4-arm64.dmg",
+              browser_download_url:
+                "https://github.com/Vyntra-Research/Erebus/releases/download/v1.2.4/Erebus-1.2.4-arm64.dmg",
+              size: installerBytes.length,
+            },
+          ],
+        };
+        const releaseJson = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([
+          githubRelease,
+        ]);
+        const harness = makeHarness({
+          platform: "darwin",
+          homeDirectory,
+          httpRequest: (
+            request: import("effect/unstable/http/HttpClientRequest").HttpClientRequest,
+          ) =>
+            Effect.sync(() => {
+              const url = request.url.toString();
+              if (url.includes("/releases?")) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response(releaseJson, {
+                    status: 200,
+                    headers: { "content-type": "application/json" },
+                  }),
+                );
+              }
+              if (url.endsWith(".dmg")) {
+                return HttpClientResponse.fromWeb(
+                  request,
+                  new Response(installerBytes, {
+                    status: 200,
+                    headers: { "content-length": String(installerBytes.length) },
+                  }),
+                );
+              }
+              throw new Error(`unexpected request: ${url}`);
+            }),
+        });
+
+        yield* Effect.gen(function* () {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const initial = yield* updates.getState;
+          assert.equal(initial.enabled, true);
+          assert.equal(initial.manualInstall, true);
+
+          yield* TestClock.adjust(Duration.millis(15_000));
+          const available = yield* updates.getState;
+          assert.equal(available.status, "available");
+          assert.equal(available.availableVersion, "1.2.4");
+
+          const download = yield* updates.download;
+          assert.isTrue(download.completed);
+          assert.equal(download.state.status, "downloaded");
+          const expectedPath = path.join(homeDirectory, "Downloads", "Erebus-1.2.4-arm64.dmg");
+          assert.equal(download.state.downloadedPath, expectedPath);
+          assert.equal(yield* fileSystem.readFileString(expectedPath), "dmg-bytes");
+
+          const install = yield* updates.install;
+          assert.isTrue(install.accepted);
+          assert.deepEqual(harness.openPaths(), [expectedPath]);
+        }).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+      }).pipe(Effect.provide(NodeServices.layer)),
+    ),
+  );
 
   it.effect("updates and broadcasts state from updater events", () => {
     const harness = makeHarness();

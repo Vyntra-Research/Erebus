@@ -1,6 +1,6 @@
 # Update Erebus
 
-Erebus checks GitHub Releases when it starts and at regular intervals. Downloads and installation begin after the user selects the update action.
+Erebus checks GitHub Releases when it starts and at regular intervals. A prompt appears when a newer release is available; downloads and installation begin after you choose the update action.
 
 Choose an update track under **Settings → About**:
 
@@ -15,11 +15,11 @@ Before updating:
 1. Let active agent work and terminal commands finish.
 2. Pause active native goals or leave each task at a clear stopping point.
 3. Select the update notice in the sidebar to download the release.
-4. Confirm installation. Erebus closes, installs the downloaded release, and opens again.
+4. Confirm installation. On Windows and Linux, Erebus closes, installs the downloaded release, and opens again. On macOS, open the downloaded disk image and drag Erebus to Applications.
 
 An update keeps projects, tasks, settings, native goals, and stored Judge reviews. If the built-in updater fails, download the newer Windows installer or Linux AppImage from [Erebus releases](https://github.com/Vyntra-Research/Erebus/releases).
 
-The unsigned Apple Silicon macOS image has no update feed, so the built-in updater stays disabled there. Download a newer macOS disk image or rebuild from source to update it.
+The unsigned Apple Silicon macOS image cannot install updates in place. Erebus still checks GitHub Releases on the selected track, shows the same update prompt, and downloads the newer disk image to your Downloads folder. Open the downloaded image and drag Erebus to Applications; the update keeps projects, tasks, settings, native goals, and stored Judge reviews.
 
 Linux auto-update is available when Erebus runs from its AppImage. Keep the AppImage in a user-writable location so Erebus can replace it after downloading an update. A package-manager installation should be updated through that package manager instead.
 

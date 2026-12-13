@@ -81,7 +81,9 @@ export function getArm64IntelBuildWarningDescription(state: DesktopUpdateState):
 
 export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string {
   if (state.status === "available") {
-    return `Update ${state.availableVersion ?? "available"} ready to download`;
+    return state.manualInstall
+      ? `Update ${state.availableVersion ?? "available"} ready to download. The installer is saved to your Downloads folder.`
+      : `Update ${state.availableVersion ?? "available"} ready to download`;
   }
   if (state.status === "downloading") {
     const progress =
@@ -89,6 +91,9 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
     return `Downloading update${progress}`;
   }
   if (state.status === "downloaded") {
+    if (state.manualInstall) {
+      return `Installer ${state.downloadedVersion ?? state.availableVersion ?? "ready"} downloaded${state.downloadedPath ? ` to ${state.downloadedPath}` : ""}. Click to open it.`;
+    }
     return `Update ${state.downloadedVersion ?? state.availableVersion ?? "ready"} downloaded. Click to restart and install.`;
   }
   if (state.status === "error") {
@@ -96,10 +101,14 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
       return `Download failed for ${state.availableVersion}. Click to retry.`;
     }
     if (state.errorContext === "install" && state.downloadedVersion) {
-      return `Install failed for ${state.downloadedVersion}. Click to retry.`;
+      return state.manualInstall
+        ? `Could not open the installer for ${state.downloadedVersion}${state.downloadedPath ? ` at ${state.downloadedPath}` : ""}. Click to retry.`
+        : `Install failed for ${state.downloadedVersion}. Click to retry.`;
     }
     if (state.downloadedVersion) {
-      return `Update ${state.downloadedVersion} downloaded. Click to restart and install.`;
+      return state.manualInstall
+        ? `Installer ${state.downloadedVersion} downloaded. Click to open it.`
+        : `Update ${state.downloadedVersion} downloaded. Click to restart and install.`;
     }
     return state.message ?? "Update failed";
   }
@@ -107,9 +116,15 @@ export function getDesktopUpdateButtonTooltip(state: DesktopUpdateState): string
 }
 
 export function getDesktopUpdateInstallConfirmationMessage(
-  state: Pick<DesktopUpdateState, "availableVersion" | "downloadedVersion">,
+  state: Pick<
+    DesktopUpdateState,
+    "availableVersion" | "downloadedVersion" | "manualInstall" | "downloadedPath"
+  >,
 ): string {
   const version = state.downloadedVersion ?? state.availableVersion;
+  if (state.manualInstall) {
+    return `Open the ${version ? `Erebus ${version} ` : ""}installer${state.downloadedPath ? ` at ${state.downloadedPath}` : ""}? Drag Erebus to Applications to finish installing.`;
+  }
   return `Install update${version ? ` ${version}` : ""} and restart Erebus?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.`;
 }
 

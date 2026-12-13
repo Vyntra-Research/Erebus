@@ -4,7 +4,7 @@ The current Erebus release targets Windows 10 and newer, current x64 glibc-based
 
 ## Desktop release
 
-Download the Windows installer or Linux AppImage from [Erebus releases](https://github.com/Vyntra-Research/Erebus/releases). Beta releases also publish an unsigned Apple Silicon macOS disk image. It has no update feed, so update it by downloading a newer image or rebuilding from source.
+Download the Windows installer or Linux AppImage from [Erebus releases](https://github.com/Vyntra-Research/Erebus/releases). Beta releases also publish an unsigned Apple Silicon macOS disk image. The macOS build cannot install updates in place; it still checks GitHub Releases and downloads a newer disk image to your Downloads folder for a manual install.
 
 On macOS, remove the quarantine attribute after copying the app from another machine:
 
@@ -108,7 +108,7 @@ The unsigned development artifacts are written under `release/`. The Windows ins
 xattr -dr com.apple.quarantine "/Applications/Erebus (Beta).app"
 ```
 
-The macOS build has no update feed, so the built-in updater stays disabled. Rebuild from source to update.
+The macOS build cannot install updates in place, so Erebus checks for a newer release and downloads its disk image to Downloads when you accept the notice. Open the downloaded image and drag Erebus to Applications.
 
 Host Computer Use on macOS needs two permissions for Erebus under **System Settings → Privacy & Security**:
 

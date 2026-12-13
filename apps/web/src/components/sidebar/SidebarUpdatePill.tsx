@@ -221,21 +221,23 @@ function SidebarUpdateControl() {
     }
 
     if (action === "install") {
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(state),
-        );
-      } catch (error) {
-        setIsActionPending(false);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Could not confirm update",
-            description: error instanceof Error ? error.message : "Update confirmation failed.",
-          }),
-        );
-        return;
+      let confirmed = true;
+      if (!state.manualInstall) {
+        try {
+          confirmed = await ensureLocalApi().dialogs.confirm(
+            getDesktopUpdateInstallConfirmationMessage(state),
+          );
+        } catch (error) {
+          setIsActionPending(false);
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not confirm update",
+              description: error instanceof Error ? error.message : "Update confirmation failed.",
+            }),
+          );
+          return;
+        }
       }
       if (!confirmed) {
         setIsActionPending(false);

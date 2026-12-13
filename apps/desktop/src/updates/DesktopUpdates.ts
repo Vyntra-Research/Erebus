@@ -14,10 +14,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { HttpClient } from "effect/unstable/http";
+import * as Stream from "effect/Stream";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/unstable/http";
 
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -25,12 +27,18 @@ import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
+import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import { normalizeDesktopUpdateReleaseNotes } from "./releaseNotes.ts";
 import { fetchGithubReleaseTags } from "./githubReleaseFeed.ts";
+import {
+  fetchManualUpdateRelease,
+  ManualUpdateReleaseError,
+  type ManualUpdateRelease,
+} from "./manualUpdateRelease.ts";
 import {
   compareDesktopVersions,
   isDesktopVersionAllowedOnChannel,
@@ -52,7 +60,10 @@ import {
 } from "./updateMachine.ts";
 
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
-const AUTO_UPDATE_POLL_INTERVAL = "4 minutes";
+const AUTO_UPDATE_POLL_INTERVAL = Duration.minutes(4);
+// Manual checks hit the unauthenticated GitHub API, so they run far less often.
+const MANUAL_UPDATE_POLL_INTERVAL = Duration.minutes(30);
+const FALLBACK_UPDATE_REPOSITORY = { owner: "Vyntra-Research", repo: "Erebus" } as const;
 
 type UpdateAction = "check" | "download" | "install" | "channel";
 
@@ -198,11 +209,13 @@ function createBaseUpdateState(
   channel: DesktopUpdateChannel,
   enabled: boolean,
   environment: DesktopEnvironment.DesktopEnvironment["Service"],
+  manualInstall: boolean,
 ): DesktopUpdateState {
   return {
     ...createInitialDesktopUpdateState(environment.appVersion, environment.runtimeInfo, channel),
     enabled,
     status: enabled ? "idle" : "disabled",
+    manualInstall,
   };
 }
 
@@ -260,17 +273,26 @@ export const make = Effect.gen(function* () {
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
   const desktopState = yield* DesktopState.DesktopState;
   const electronApp = yield* ElectronApp.ElectronApp;
+  const electronShell = yield* ElectronShell.ElectronShell;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const httpClient = yield* HttpClient.HttpClient;
+  const path = yield* Path.Path;
+
+  // The unsigned macOS build cannot install electron-updater updates. It still
+  // checks GitHub for a newer release and downloads the disk image for a manual
+  // install, so the user gets the same version notification as other platforms.
+  const manualUpdateMode =
+    environment.platform === "darwin" && environment.isPackaged && !config.disableAutoUpdate;
 
   const appUpdateYmlConfigRef = yield* Ref.make<Option.Option<AppUpdateYmlConfig>>(Option.none());
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const updaterConfiguredRef = yield* Ref.make(false);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
+  const manualReleaseRef = yield* Ref.make<ManualUpdateRelease | null>(null);
   const updateStateRef = yield* Ref.make<DesktopUpdateState>(
     createInitialDesktopUpdateState(
       environment.appVersion,
@@ -311,6 +333,7 @@ export const make = Effect.gen(function* () {
   );
 
   const resolveDisabledReason = Effect.gen(function* () {
+    if (manualUpdateMode) return Option.none<string>();
     const hasFeedConfig = yield* hasUpdateFeedConfig;
     return Option.fromNullishOr(
       getAutoUpdateDisabledReason({
@@ -423,6 +446,140 @@ export const make = Effect.gen(function* () {
 
   const shouldEnableAutoUpdates = resolveDisabledReason.pipe(Effect.map(Option.isNone));
 
+  const resolveManualUpdateRepository = Effect.gen(function* () {
+    const appUpdateYmlConfig = Option.getOrUndefined(yield* Ref.get(appUpdateYmlConfigRef));
+    const owner =
+      appUpdateYmlConfig?.provider === "github" ? appUpdateYmlConfig.owner?.trim() : undefined;
+    const repo =
+      appUpdateYmlConfig?.provider === "github" ? appUpdateYmlConfig.repo?.trim() : undefined;
+    return owner && repo ? { owner, repo } : FALLBACK_UPDATE_REPOSITORY;
+  });
+
+  const checkManualUpdates = Effect.fn("desktop.updates.checkManualUpdates")(function* (
+    state: DesktopUpdateState,
+  ) {
+    const repository = yield* resolveManualUpdateRepository;
+    const release = yield* fetchManualUpdateRelease({
+      ...repository,
+      channel: state.channel,
+      currentVersion: environment.appVersion,
+      arch: environment.runtimeInfo.appArch,
+    }).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
+    yield* Ref.set(manualReleaseRef, release);
+    const checkedAt = yield* currentIsoTimestamp;
+    if (release === null) {
+      yield* setState(
+        reduceDesktopUpdateStateOnNoUpdate(yield* Ref.get(updateStateRef), checkedAt),
+      );
+      yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
+      yield* logUpdaterInfo("no updates available", { source: "github-releases" });
+      return;
+    }
+    const releaseNotes = normalizeDesktopUpdateReleaseNotes(release.notes, release.version);
+    yield* setState(
+      reduceDesktopUpdateStateOnUpdateAvailable(
+        yield* Ref.get(updateStateRef),
+        release.version,
+        checkedAt,
+        releaseNotes,
+      ),
+    );
+    yield* Ref.set(lastLoggedDownloadMilestoneRef, -1);
+    yield* logUpdaterInfo("update available", {
+      version: release.version,
+      source: "github-releases",
+      asset: release.assetName,
+    });
+  });
+
+  const handleManualCheckFailure = Effect.fn("desktop.updates.handleManualCheckFailure")(function* (
+    error: ManualUpdateReleaseError,
+  ) {
+    const failedAt = yield* currentIsoTimestamp;
+    yield* updateState((current) =>
+      reduceDesktopUpdateStateOnCheckFailure(current, error.message, failedAt),
+    );
+    yield* logUpdaterError(error.message, {
+      errorTag: error._tag,
+      owner: error.owner,
+      repo: error.repo,
+    });
+  });
+
+  const downloadManualUpdate = Effect.fn("desktop.updates.downloadManualUpdate")(function* (
+    state: DesktopUpdateState,
+  ) {
+    const release = yield* Ref.get(manualReleaseRef);
+    if (release === null || release.version !== state.availableVersion) {
+      return { accepted: false, completed: false };
+    }
+    const downloadsDirectory = path.join(environment.homeDirectory, "Downloads");
+    const fileName = path.basename(release.assetName);
+    const filePath = path.join(downloadsDirectory, fileName);
+    const temporaryPath = `${filePath}.download`;
+    yield* fileSystem.makeDirectory(downloadsDirectory, { recursive: true });
+
+    const response = yield* httpClient
+      .execute(HttpClientRequest.get(release.assetUrl))
+      .pipe(Effect.flatMap(HttpClientResponse.filterStatusOk));
+    const contentLength = Number(response.headers["content-length"]);
+    const totalBytes =
+      Number.isFinite(contentLength) && contentLength > 0 ? contentLength : release.assetSize;
+    let receivedBytes = 0;
+    yield* response.stream.pipe(
+      Stream.tap((chunk) =>
+        Effect.gen(function* () {
+          receivedBytes += chunk.length;
+          if (totalBytes === null || totalBytes <= 0) return;
+          const percent = Math.min(100, Math.floor((receivedBytes / totalBytes) * 100));
+          const current = yield* Ref.get(updateStateRef);
+          if (shouldBroadcastDownloadProgress(current, percent)) {
+            yield* setState(reduceDesktopUpdateStateOnDownloadProgress(current, percent));
+          }
+        }),
+      ),
+      Stream.run(fileSystem.sink(temporaryPath)),
+      Effect.onError(() => fileSystem.remove(temporaryPath, { force: true }).pipe(Effect.ignore)),
+    );
+
+    yield* fileSystem.remove(filePath, { force: true }).pipe(Effect.ignore);
+    yield* fileSystem.rename(temporaryPath, filePath);
+    yield* setState({
+      ...reduceDesktopUpdateStateOnDownloadComplete(
+        yield* Ref.get(updateStateRef),
+        release.version,
+      ),
+      downloadedPath: filePath,
+      downloadPercent: 100,
+    });
+    yield* logUpdaterInfo("manual installer downloaded", {
+      version: release.version,
+      path: filePath,
+    });
+    return { accepted: true, completed: true };
+  });
+
+  const downloadManualUpdateSafely = (state: DesktopUpdateState) =>
+    downloadManualUpdate(state).pipe(
+      Effect.catchCause((cause) => {
+        if (Cause.hasInterruptsOnly(cause)) {
+          return Effect.interrupt;
+        }
+        const message = "Could not download the macOS installer.";
+        return updateState((current) =>
+          reduceDesktopUpdateStateOnDownloadFailure(current, message),
+        ).pipe(
+          Effect.andThen(
+            logUpdaterError(message, {
+              operation: "download",
+              cause: String(cause),
+            }),
+          ),
+          Effect.as({ accepted: true, completed: false }),
+        );
+      }),
+    );
+
   const checkForUpdates = Effect.fn("desktop.updates.checkForUpdates")(function* (
     reason: string,
     actionReservation: "acquire" | "held" = "acquire",
@@ -447,6 +604,12 @@ export const make = Effect.gen(function* () {
       const checkedAt = yield* currentIsoTimestamp;
       yield* setState(reduceDesktopUpdateStateOnCheckStart(state, checkedAt));
       yield* logUpdaterInfo("checking for updates", { reason });
+      if (manualUpdateMode) {
+        yield* checkManualUpdates(state).pipe(
+          Effect.catchTag("ManualUpdateReleaseError", (error) => handleManualCheckFailure(error)),
+        );
+        return true;
+      }
       yield* prepareUpdaterChannelForCheck(state.channel);
 
       return yield* electronUpdater.checkForUpdates.pipe(
@@ -507,6 +670,9 @@ export const make = Effect.gen(function* () {
 
       yield* Ref.set(rollbackStateRef, refreshedState);
       yield* setState(reduceDesktopUpdateStateOnDownloadStart(refreshedState));
+      if (manualUpdateMode) {
+        return yield* downloadManualUpdateSafely(refreshedState);
+      }
       yield* electronUpdater.setDisableDifferentialDownload(
         isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
@@ -580,6 +746,32 @@ export const make = Effect.gen(function* () {
       return { accepted: false, completed: false };
     }
 
+    if (manualUpdateMode) {
+      return yield* Effect.gen(function* () {
+        const filePath = state.downloadedPath;
+        if (filePath === null) {
+          yield* updateState((current) =>
+            reduceDesktopUpdateStateOnInstallFailure(
+              current,
+              "The downloaded installer path is missing. Download the update again.",
+            ),
+          );
+          return { accepted: false, completed: false };
+        }
+        const opened = yield* electronShell.openPath(filePath);
+        if (!opened) {
+          yield* updateState((current) =>
+            reduceDesktopUpdateStateOnInstallFailure(
+              current,
+              `Could not open the downloaded installer at ${filePath}.`,
+            ),
+          );
+          return { accepted: true, completed: false };
+        }
+        return { accepted: true, completed: false };
+      }).pipe(Effect.ensuring(finishUpdateAction("install")));
+    }
+
     yield* Ref.set(desktopState.quitting, true);
 
     return yield* Effect.gen(function* () {
@@ -642,37 +834,40 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.withSpan("desktop.updates.installDownloadedUpdate"));
 
-  const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
-    yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
-      Effect.andThen(checkForUpdates("startup")),
-      Effect.catchCause((cause) => {
-        if (Cause.hasInterruptsOnly(cause)) {
-          return Effect.void;
-        }
-        const error = new DesktopUpdatePollerError({ poller: "startup", cause });
-        return logUpdaterError(error.message, {
-          errorTag: error._tag,
-          poller: error.poller,
-        });
-      }),
-      Effect.forkScoped,
-    );
-    yield* Effect.sleep(AUTO_UPDATE_POLL_INTERVAL).pipe(
-      Effect.andThen(checkForUpdates("poll")),
-      Effect.forever,
-      Effect.catchCause((cause) => {
-        if (Cause.hasInterruptsOnly(cause)) {
-          return Effect.void;
-        }
-        const error = new DesktopUpdatePollerError({ poller: "poll", cause });
-        return logUpdaterError(error.message, {
-          errorTag: error._tag,
-          poller: error.poller,
-        });
-      }),
-      Effect.forkScoped,
-    );
-  }).pipe(Effect.withSpan("desktop.updates.startPollers"));
+  const startUpdatePollers = (
+    pollInterval: Duration.Duration,
+  ): Effect.Effect<void, never, Scope.Scope> =>
+    Effect.gen(function* () {
+      yield* Effect.sleep(AUTO_UPDATE_STARTUP_DELAY).pipe(
+        Effect.andThen(checkForUpdates("startup")),
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) {
+            return Effect.void;
+          }
+          const error = new DesktopUpdatePollerError({ poller: "startup", cause });
+          return logUpdaterError(error.message, {
+            errorTag: error._tag,
+            poller: error.poller,
+          });
+        }),
+        Effect.forkScoped,
+      );
+      yield* Effect.sleep(pollInterval).pipe(
+        Effect.andThen(checkForUpdates("poll")),
+        Effect.forever,
+        Effect.catchCause((cause) => {
+          if (Cause.hasInterruptsOnly(cause)) {
+            return Effect.void;
+          }
+          const error = new DesktopUpdatePollerError({ poller: "poll", cause });
+          return logUpdaterError(error.message, {
+            errorTag: error._tag,
+            poller: error.poller,
+          });
+        }),
+        Effect.forkScoped,
+      );
+    }).pipe(Effect.withSpan("desktop.updates.startPollers"));
 
   const handleUpdateAvailable = Effect.fn("desktop.updates.handleUpdateAvailable")(function* (
     raw: unknown,
@@ -856,11 +1051,19 @@ export const make = Effect.gen(function* () {
 
       const settings = yield* desktopSettings.get;
       const enabled = yield* shouldEnableAutoUpdates;
-      yield* setState(createBaseUpdateState(settings.updateChannel, enabled, environment));
+      yield* setState(
+        createBaseUpdateState(settings.updateChannel, enabled, environment, manualUpdateMode),
+      );
       if (!enabled) {
         return;
       }
       yield* Ref.set(updaterConfiguredRef, true);
+
+      if (manualUpdateMode) {
+        yield* Ref.set(manualReleaseRef, null);
+        yield* startUpdatePollers(MANUAL_UPDATE_POLL_INTERVAL);
+        return;
+      }
 
       yield* electronUpdater.setAutoDownload(false);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
@@ -898,7 +1101,7 @@ export const make = Effect.gen(function* () {
         runEffect(handleUpdateDownloaded(info));
       });
 
-      yield* startUpdatePollers;
+      yield* startUpdatePollers(AUTO_UPDATE_POLL_INTERVAL);
     }).pipe(Effect.withSpan("desktop.updates.configure")),
     setChannel: Effect.fn("desktop.updates.setChannel")(function* (
       nextChannel: DesktopUpdateChannel,
@@ -927,9 +1130,15 @@ export const make = Effect.gen(function* () {
           );
 
         const enabled = yield* shouldEnableAutoUpdates;
-        yield* setState(createBaseUpdateState(nextChannel, enabled, environment));
+        yield* setState(createBaseUpdateState(nextChannel, enabled, environment, manualUpdateMode));
 
         if (!enabled || !(yield* Ref.get(updaterConfiguredRef))) {
+          return yield* Ref.get(updateStateRef);
+        }
+
+        if (manualUpdateMode) {
+          yield* Ref.set(manualReleaseRef, null);
+          yield* checkForUpdates("channel-change", "held");
           return yield* Ref.get(updateStateRef);
         }
 

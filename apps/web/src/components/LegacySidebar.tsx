@@ -3813,25 +3813,27 @@ export default function LegacySidebar() {
     }
 
     if (desktopUpdateButtonAction === "install") {
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(desktopUpdateState),
-        );
-      } catch (error) {
-        setDesktopUpdateActionPending(false);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Could not confirm update",
-            description: error instanceof Error ? error.message : "Update confirmation failed.",
-          }),
-        );
-        return;
-      }
-      if (!confirmed) {
-        setDesktopUpdateActionPending(false);
-        return;
+      let confirmed = true;
+      if (!desktopUpdateState?.manualInstall) {
+        try {
+          confirmed = await ensureLocalApi().dialogs.confirm(
+            getDesktopUpdateInstallConfirmationMessage(desktopUpdateState),
+          );
+        } catch (error) {
+          setDesktopUpdateActionPending(false);
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not confirm update",
+              description: error instanceof Error ? error.message : "Update confirmation failed.",
+            }),
+          );
+          return;
+        }
+        if (!confirmed) {
+          setDesktopUpdateActionPending(false);
+          return;
+        }
       }
       void bridge
         .installUpdate()

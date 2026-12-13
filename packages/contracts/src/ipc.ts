@@ -205,8 +205,12 @@ export interface DesktopUpdateState {
   hostArch: DesktopRuntimeArch;
   appArch: DesktopRuntimeArch;
   runningUnderArm64Translation: boolean;
+  /** False for atomic updates; true when the user installs a downloaded installer by hand. */
+  manualInstall: boolean;
   availableVersion: string | null;
   downloadedVersion: string | null;
+  /** Absolute path of the downloaded installer in manual mode. */
+  downloadedPath: string | null;
   releaseNotes: ReadonlyArray<DesktopUpdateReleaseNote>;
   downloadPercent: number | null;
   checkedAt: string | null;
@@ -233,8 +237,10 @@ export const DesktopUpdateStateSchema = Schema.Struct({
   hostArch: DesktopRuntimeArchSchema,
   appArch: DesktopRuntimeArchSchema,
   runningUnderArm64Translation: Schema.Boolean,
+  manualInstall: Schema.Boolean,
   availableVersion: Schema.NullOr(Schema.String),
   downloadedVersion: Schema.NullOr(Schema.String),
+  downloadedPath: Schema.NullOr(Schema.String),
   releaseNotes: Schema.Array(DesktopUpdateReleaseNoteSchema),
   downloadPercent: Schema.NullOr(Schema.Number),
   checkedAt: Schema.NullOr(Schema.String),

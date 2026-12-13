@@ -28,8 +28,10 @@ const baseState: DesktopUpdateState = {
   hostArch: "x64",
   appArch: "x64",
   runningUnderArm64Translation: false,
+  manualInstall: false,
   availableVersion: null,
   downloadedVersion: null,
+  downloadedPath: null,
   releaseNotes: [],
   downloadPercent: null,
   checkedAt: null,
@@ -299,6 +301,8 @@ describe("desktop update UI helpers", () => {
       getDesktopUpdateInstallConfirmationMessage({
         availableVersion: "1.1.0",
         downloadedVersion: "1.1.1",
+        manualInstall: false,
+        downloadedPath: null,
       }),
     ).toContain("Install update 1.1.1 and restart Erebus?");
   });
@@ -308,6 +312,8 @@ describe("desktop update UI helpers", () => {
       getDesktopUpdateInstallConfirmationMessage({
         availableVersion: null,
         downloadedVersion: null,
+        manualInstall: false,
+        downloadedPath: null,
       }),
     ).toContain("Install update and restart Erebus?");
   });
@@ -317,9 +323,24 @@ describe("desktop update UI helpers", () => {
       getDesktopUpdateInstallConfirmationMessage({
         availableVersion: "1.1.0",
         downloadedVersion: "1.1.0",
+        manualInstall: false,
+        downloadedPath: null,
       }),
     ).toBe(
       "Install update 1.1.0 and restart Erebus?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
+    );
+  });
+
+  it("opens the manual installer instead of restarting the app", () => {
+    expect(
+      getDesktopUpdateInstallConfirmationMessage({
+        availableVersion: "1.1.0",
+        downloadedVersion: "1.1.0",
+        manualInstall: true,
+        downloadedPath: "/Users/capri/Downloads/Erebus-1.1.0-arm64.dmg",
+      }),
+    ).toBe(
+      "Open the Erebus 1.1.0 installer at /Users/capri/Downloads/Erebus-1.1.0-arm64.dmg? Drag Erebus to Applications to finish installing.",
     );
   });
 });

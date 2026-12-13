@@ -9,6 +9,17 @@ import { toastManager } from "./ui/toast";
 
 type DesktopUpdateShell = Pick<DesktopBridge, "openExternal">;
 
+const shownDownloadedUpdateToasts = new Set<string>();
+
+function downloadedToastKey(state: DesktopUpdateState): string {
+  return `${state.channel}:${state.downloadedVersion ?? state.availableVersion ?? "unknown"}`;
+}
+
+/** The sidebar already told the user about this download; the global prompt must not repeat it. */
+export function hasShownDesktopUpdateDownloadedToast(state: DesktopUpdateState): boolean {
+  return shownDownloadedUpdateToasts.has(downloadedToastKey(state));
+}
+
 function ReleaseNotesLink({
   shell,
   releaseUrl,
@@ -45,7 +56,23 @@ export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
 ): void {
+  shownDownloadedUpdateToasts.add(downloadedToastKey(state));
   const releaseUrl = getDesktopUpdateReleaseUrl(getDesktopUpdateDownloadedVersion(state));
+  if (state.manualInstall) {
+    toastManager.add({
+      type: "success",
+      title: "Installer downloaded",
+      description: (
+        <>
+          Saved to {state.downloadedPath ?? "your Downloads folder"}. Open it and drag Erebus to
+          Applications to finish installing.
+          {releaseUrl ? <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} /> : null}
+        </>
+      ),
+      timeout: 0,
+    });
+    return;
+  }
   toastManager.add({
     type: "success",
     title: "Update downloaded",

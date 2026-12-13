@@ -292,27 +292,34 @@ function AboutVersionSection() {
     if (action === "install") {
       if (isUpdateActionPending) return;
       setIsUpdateActionPending(true);
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(
-            updateState ?? { availableVersion: null, downloadedVersion: null },
-          ),
-        );
-      } catch (error) {
-        setIsUpdateActionPending(false);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: "Could not confirm update",
-            description: error instanceof Error ? error.message : "Update confirmation failed.",
-          }),
-        );
-        return;
-      }
-      if (!confirmed) {
-        setIsUpdateActionPending(false);
-        return;
+      if (!updateState?.manualInstall) {
+        let confirmed = false;
+        try {
+          confirmed = await ensureLocalApi().dialogs.confirm(
+            getDesktopUpdateInstallConfirmationMessage(
+              updateState ?? {
+                availableVersion: null,
+                downloadedVersion: null,
+                manualInstall: false,
+                downloadedPath: null,
+              },
+            ),
+          );
+        } catch (error) {
+          setIsUpdateActionPending(false);
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not confirm update",
+              description: error instanceof Error ? error.message : "Update confirmation failed.",
+            }),
+          );
+          return;
+        }
+        if (!confirmed) {
+          setIsUpdateActionPending(false);
+          return;
+        }
       }
       void bridge
         .installUpdate()
@@ -361,7 +368,10 @@ function AboutVersionSection() {
       ? !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
-  const actionLabel: Record<string, string> = { download: "Download", install: "Install" };
+  const actionLabel: Record<string, string> = {
+    download: "Download",
+    install: updateState?.manualInstall ? "Open installer" : "Install",
+  };
   const statusLabel: Record<string, string> = {
     checking: "Checking…",
     downloading: "Downloading…",
@@ -370,9 +380,15 @@ function AboutVersionSection() {
   const buttonLabel =
     actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? "Check for Updates";
   const description =
-    action === "download" || action === "install"
-      ? "Update available."
-      : "Current version of the application.";
+    action === "download"
+      ? updateState?.manualInstall
+        ? "Update available. The installer downloads to your Downloads folder."
+        : "Update available."
+      : action === "install"
+        ? updateState?.manualInstall
+          ? "Installer downloaded. Open it and drag Erebus to Applications."
+          : "Update downloaded. Restart to install."
+        : "Current version of the application.";
 
   return (
     <>
