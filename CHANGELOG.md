@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.67 - 2026-12-12
+
+### Added
+
+- OpenCode subagents now appear in the chat and the Agents panel. While a turn runs, Erebus mirrors OpenCode's child-agent jobs into the shared task lifecycle, so the spawn CTA and Agents surface show each subagent's role, description, and running, idle, or failed state. Older OpenCode servers without the experimental job API keep working without the indicator.
+
 ## 2.0.0-beta.66 - 2026-12-12
 
 ### Added
