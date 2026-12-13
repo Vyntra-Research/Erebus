@@ -19,6 +19,7 @@ export function TurnFinishedNotifier() {
       threadShells.map((thread) => ({
         key: `${thread.environmentId}:${thread.id}`,
         latestTurn: thread.latestTurn,
+        isChildAgent: thread.coagent != null,
       })),
     );
     previousRef.current = scan.next;

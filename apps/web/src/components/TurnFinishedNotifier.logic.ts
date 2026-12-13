@@ -10,6 +10,11 @@ export type ThreadTurnSnapshot = {
 export interface ThreadTurnSource {
   readonly key: string;
   readonly latestTurn: ThreadTurnSnapshot | null;
+  /**
+   * Co-agent and swarm child turns are internal work owned by another thread.
+   * They still advance the baseline, but they never light up the shell.
+   */
+  readonly isChildAgent?: boolean;
 }
 
 export interface TurnFinishedScan {
@@ -36,6 +41,7 @@ export function scanFinishedTurns(
   for (const thread of threads) {
     const turn = thread.latestTurn;
     next.set(thread.key, turn);
+    if (thread.isChildAgent === true) continue;
     if (turn === null || previous === null) continue;
 
     const prior = previous.get(thread.key);

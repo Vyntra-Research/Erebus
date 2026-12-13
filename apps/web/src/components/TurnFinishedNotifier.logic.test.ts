@@ -6,10 +6,12 @@ function thread(
   key: string,
   turnId: string | null,
   state: "running" | "completed" | "interrupted" | "error" | null,
+  isChildAgent = false,
 ): ThreadTurnSource {
   return {
     key,
     latestTurn: turnId === null || state === null ? null : { turnId, state },
+    ...(isChildAgent ? { isChildAgent: true } : {}),
   };
 }
 
@@ -82,6 +84,49 @@ describe("scanFinishedTurns", () => {
         thread("env:thread-b", "turn-2", "error"),
       ]).outcome,
     ).toBe("error");
+  });
+
+  it("keeps co-agent and swarm child turns quiet", () => {
+    const running = scanFinishedTurns(null, [
+      thread("env:parent", "turn-parent", "running"),
+      thread("env:child", "turn-child", "running", true),
+    ]);
+
+    const scan = scanFinishedTurns(running.next, [
+      thread("env:parent", "turn-parent", "running"),
+      thread("env:child", "turn-child", "completed", true),
+    ]);
+
+    expect(scan.outcome).toBeNull();
+    expect(scan.next.get("env:child")).toEqual({ turnId: "turn-child", state: "completed" });
+  });
+
+  it("still reports a parent that finishes alongside a child", () => {
+    const running = scanFinishedTurns(null, [
+      thread("env:parent", "turn-parent", "running"),
+      thread("env:child", "turn-child", "running", true),
+    ]);
+
+    expect(
+      scanFinishedTurns(running.next, [
+        thread("env:parent", "turn-parent", "completed"),
+        thread("env:child", "turn-child", "completed", true),
+      ]).outcome,
+    ).toBe("success");
+  });
+
+  it("keeps child errors quiet", () => {
+    const running = scanFinishedTurns(null, [
+      thread("env:parent", "turn-parent", "running"),
+      thread("env:child", "turn-child", "running", true),
+    ]);
+
+    expect(
+      scanFinishedTurns(running.next, [
+        thread("env:parent", "turn-parent", "running"),
+        thread("env:child", "turn-child", "error", true),
+      ]).outcome,
+    ).toBeNull();
   });
 
   it("prunes threads that disappeared from the shell", () => {
