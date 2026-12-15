@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0-beta.71 - 2026-12-15
+
+### Fixed
+
+- Co-agent and swarm explorer turns no longer light the taskbar or dock completion indicator. Parent-thread completions still notify normally, including when a child finishes in the same snapshot.
+
 ## 2.0.0-beta.70 - 2026-12-13
 
 ### Added
