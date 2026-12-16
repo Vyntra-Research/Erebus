@@ -42,6 +42,7 @@ import { ServerConfig } from "../../config.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { EREBUS_MICROVM_INSTRUCTIONS } from "../../microVm/instructions.ts";
 import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
+import type { OperationsToolControllerShape } from "../../operations/Services/OperationsToolController.ts";
 import { EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS } from "../../research/researchTools.ts";
 import { buildErebusDeveloperInstructions } from "../CodexDeveloperInstructions.ts";
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
@@ -318,6 +319,7 @@ export interface OpenCodeAdapterLiveOptions {
   readonly nativeEventLogger?: EventNdjsonLogger;
   readonly researchToolController?: ResearchToolControllerShape;
   readonly coagentToolController?: CoagentToolControllerShape;
+  readonly operationsToolController?: OperationsToolControllerShape;
   readonly getAgentPersonaDeveloperInstructions?: () => Effect.Effect<string>;
 }
 
@@ -2194,6 +2196,13 @@ export function makeOpenCodeAdapter(
               : Effect.succeed(""),
             options?.coagentToolController
               ? options.coagentToolController.instructions({
+                  projectId: context.projectId,
+                  threadId: input.threadId,
+                  cwd: context.directory,
+                })
+              : Effect.succeed(""),
+            options?.operationsToolController
+              ? options.operationsToolController.instructions({
                   projectId: context.projectId,
                   threadId: input.threadId,
                   cwd: context.directory,

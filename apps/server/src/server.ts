@@ -143,6 +143,11 @@ import { CoagentToolControllerLive } from "./coagents/Layers/CoagentToolControll
 import { SwarmToolControllerLive } from "./swarm/Layers/SwarmToolController.ts";
 import { SwarmSupervisorLive } from "./swarm/Layers/SwarmSupervisor.ts";
 import { SwarmStoreLive } from "./swarm/Layers/SwarmStore.ts";
+import { OperationsPolicyGateLive } from "./operations/Layers/OperationsPolicyGate.ts";
+import { OperationsServiceLive } from "./operations/Layers/OperationsService.ts";
+import { OperationsStoreLive } from "./operations/Layers/OperationsStore.ts";
+import { OperationsSupervisorLive } from "./operations/Layers/OperationsSupervisor.ts";
+import { OperationsToolControllerLive } from "./operations/Layers/OperationsToolController.ts";
 
 // Effect's default preemptive shutdown waits 20s before finalizing request scopes.
 // T3's primary transport is long-lived WebSocket RPC, whose Effect scope finalizer
@@ -313,13 +318,36 @@ const ResearchLayerLive = ResearchToolControllerLive.pipe(
   Layer.provideMerge(FindingReviewStoreLayerLive),
   Layer.provideMerge(CoagentRegistryLayerLive),
 );
+const OperationsPolicyGateRuntimeLive = OperationsPolicyGateLive.pipe(
+  Layer.provide(OperationsStoreLive),
+);
+const OperationsToolControllerRuntimeLive = OperationsToolControllerLive.pipe(
+  Layer.provide(OperationsStoreLive),
+);
+const OperationsServiceRuntimeLive = OperationsServiceLive.pipe(Layer.provide(OperationsStoreLive));
+const OperationsSupervisorRuntimeLive = OperationsSupervisorLive.pipe(
+  Layer.provide(OperationsServiceRuntimeLive),
+);
+const OperationsLayerLive = Layer.mergeAll(
+  OperationsStoreLive,
+  OperationsPolicyGateRuntimeLive,
+  OperationsToolControllerRuntimeLive,
+  OperationsServiceRuntimeLive,
+  OperationsSupervisorRuntimeLive,
+).pipe(Layer.provideMerge(OrchestrationLayerLive));
+
 const SwarmLayerLive = Layer.mergeAll(
   SwarmToolControllerLive,
   SwarmSupervisorLive.pipe(Layer.provide(SwarmStoreLive)),
-).pipe(Layer.provideMerge(CoagentRegistryLayerLive), Layer.provideMerge(OrchestrationLayerLive));
+).pipe(
+  Layer.provideMerge(CoagentRegistryLayerLive),
+  Layer.provideMerge(OperationsLayerLive),
+  Layer.provideMerge(OrchestrationLayerLive),
+);
 const CoagentLayerLive = CoagentToolControllerLive.pipe(
   Layer.provideMerge(CoagentRegistryLayerLive),
   Layer.provideMerge(SwarmLayerLive),
+  Layer.provideMerge(OperationsLayerLive),
   Layer.provideMerge(OrchestrationLayerLive),
 );
 const ErebusControlLayerLive = ResearchLayerLive.pipe(Layer.provideMerge(CoagentLayerLive));

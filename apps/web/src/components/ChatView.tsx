@@ -90,6 +90,7 @@ import { useDiffPanelStore } from "../diffPanelStore";
 import {
   collapseExpandedComposerCursor,
   type ComposerSubmissionIntent,
+  parseOperationComposerCommand,
   parseStandaloneComposerSlashCommand,
 } from "../composer-logic";
 import {
@@ -325,6 +326,10 @@ import {
 import { deriveLatestContextWindowSnapshot, formatContextWindowTokens } from "../lib/contextWindow";
 import { ThreadSyncStatusPill } from "./chat/ThreadSyncStatusPill";
 import { ThreadGoalBar } from "./chat/ThreadGoalBar";
+import { useOperationsSnapshot } from "../hooks/useOperations";
+import { operationsEnvironment } from "../state/operations";
+import { OperationBar } from "./operations/OperationBar";
+import { OperationPanel } from "./operations/OperationPanel";
 import {
   DRAFT_HERO_TRANSITION_ANIMATION_ID,
   DRAFT_HERO_TRANSITION_DURATION_MS,
@@ -1705,6 +1710,10 @@ function ChatViewContent(props: ChatViewProps) {
     [activeThreadEnvironmentId, activeThreadId],
   );
   const activeThreadKey = activeThreadRef ? scopedThreadKey(activeThreadRef) : null;
+  const operationsSnapshot = useOperationsSnapshot(activeThreadRef?.environmentId ?? null);
+  const startOperation = useAtomCommand(operationsEnvironment.startRun, {
+    reportFailure: false,
+  });
   const changeRequestSnapshotByKey = useAtomValue(threadChangeRequestSnapshotsAtom);
   const [timelineAnchor, setTimelineAnchor] = useState<{
     readonly threadKey: string | null;
@@ -5608,6 +5617,85 @@ function ChatViewContent(props: ChatViewProps) {
       );
       return;
     }
+    const operationCommand = parseOperationComposerCommand(trimmed);
+    if (operationCommand) {
+      if (!isServerThread || !activeThreadRef) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: "Start the thread first",
+            description: "Create or open a chat thread before launching an operation.",
+          }),
+        );
+        return;
+      }
+      const availablePresets = operationsSnapshot?.presets ?? [];
+      if (operationCommand.presetRef.length === 0) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "info",
+            title: "Choose an operation preset",
+            description:
+              availablePresets.length > 0
+                ? `Use /op <preset>: ${availablePresets.map((preset) => `/${preset.slug}`).join(", ")}.`
+                : "Create a pipeline preset in the Operations dashboard first.",
+          }),
+        );
+        return;
+      }
+      const needle = operationCommand.presetRef.toLowerCase();
+      const preset = availablePresets.find(
+        (candidate) =>
+          candidate.id === operationCommand.presetRef ||
+          candidate.slug.toLowerCase() === needle ||
+          candidate.name.toLowerCase() === needle,
+      );
+      if (!preset) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title: "Operation preset not found",
+            description:
+              availablePresets.length > 0
+                ? `Available presets: ${availablePresets.map((candidate) => `/${candidate.slug}`).join(", ")}.`
+                : "Create a pipeline preset in the Operations dashboard first.",
+          }),
+        );
+        return;
+      }
+      const result = await startOperation({
+        environmentId: activeThreadRef.environmentId,
+        input: {
+          threadId: activeThreadRef.threadId,
+          presetId: preset.id,
+          ...(operationCommand.brief.length > 0 ? { brief: operationCommand.brief } : {}),
+        },
+      });
+      if (result._tag === "Failure") {
+        if (!isAtomCommandInterrupted(result)) {
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: "Could not start operation",
+              description: chatActionErrorMessage(squashAtomCommandFailure(result)),
+            }),
+          );
+        }
+        return;
+      }
+      promptRef.current = "";
+      clearComposerDraftContent(composerDraftTarget);
+      composerRef.current?.resetCursorState();
+      toastManager.add(
+        stackedThreadToast({
+          type: "success",
+          title: "Operation started",
+          description: `${preset.name} · stage 1/${preset.stages.length}`,
+        }),
+      );
+      scrollToEnd();
+      return;
+    }
     if (!directAnnotation && showPlanFollowUpPrompt && activeProposedPlan) {
       const followUp = resolvePlanFollowUpSubmission({
         draftText: trimmed,
@@ -6976,6 +7064,11 @@ function ChatViewContent(props: ChatViewProps) {
         composerDraftTarget={composerDraftTarget}
         onStateChange={handlePullRequestTabStatusChange}
       />
+    ) : activeRightPanelSurface?.kind === "operation" ? (
+      <OperationPanel
+        environmentId={activeThreadRef.environmentId}
+        threadId={activeThreadRef.threadId}
+      />
     ) : activeRightPanelSurface?.kind === "web-security" ? (
       <Suspense fallback={null}>
         <WebSecurityPanel
@@ -7225,6 +7318,13 @@ function ChatViewContent(props: ChatViewProps) {
                         showComposerContextStrip && "chat-composer-glass-shell-with-context",
                       )}
                     >
+                      {activeThreadRef ? (
+                        <OperationBar
+                          environmentId={activeThreadRef.environmentId}
+                          threadId={activeThreadRef.threadId}
+                          threadRef={activeThreadRef}
+                        />
+                      ) : null}
                       <ThreadGoalBar
                         goal={activeThreadGoal}
                         busy={goalCommandBusy}
@@ -7237,6 +7337,7 @@ function ChatViewContent(props: ChatViewProps) {
                             composerRef={composerRef}
                             composerDraftTarget={composerDraftTarget}
                             environmentId={environmentId}
+                            operationPresets={operationsSnapshot?.presets ?? []}
                             attachmentUploadsCapabilityKnown={attachmentUploadsCapabilityKnown}
                             supportsAttachmentUploads={supportsAttachmentUploads}
                             routeKind={routeKind}
