@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.0.0 - 2026-12-15
+
+### Added
+
+- Claude is a supported provider alongside Codex and OpenCode. Install Claude Code, sign in with `claude auth login` into an isolated Erebus profile, and use Claude for research, the managed Argos graph, co-agents, swarms, and independent Judge reviews.
+- Agent-controlled browser sessions with HTTP, WebSocket, replay, scope, annotation, and site-map tools, plus installable Chromium and Firefox extensions for controlling selected real-browser tabs.
+- Persistent local microVMs for isolated builds, fuzzing, services, and exploit tests, including desktop microVMs with a live noVNC desktop and Computer Use inside the guest. Host Computer Use is available on Windows and macOS.
+- Swarm explorers: read-only batches that distribute tasks atomically, deliver compact signals to the coordinator, and appear in the timeline and Agents panel, with lifecycle controls and separate model and size settings.
+- Portable project folders with optional machine-local workspaces. Thread Sync moves project identity, thread membership, archive, and settled state without host paths.
+- Managed SecretHound, Katana, and Subfinder web research modules, Obsidian map export, a bounded capture full-text index, and focused offensive research skills.
+- Per-model provider input limits, message editing via fork, full-history thread forks rebuilt from the last context compaction, and a taskbar or dock indicator for completed chat turns.
+- OpenCode subagents appear in the chat and Agents panel, and OpenCode and Claude sessions use the managed Argos tools.
+- Unsigned Apple Silicon macOS builds with a global update prompt. On macOS the installer downloads to Downloads and opens for manual installation, while Windows and Linux keep in-place updates.
+
+### Changed
+
+- Research policy requires a concrete paid impact and boundary before probing or submitting. The Judge recognizes economic impact including billing, quota, paywall, and entitlement bypass; reserves `rejected` for high-confidence false positives; requests revision for missing proof; and treats CVEs, advisories, and patches as historical precedent rather than duplicate proof.
+- Co-agents default to the main agent's model or a configured child model, and the maximum direct co-agents and swarm settings are configurable. Delegation guidance keeps co-agents, provider-native subagents, and read-only swarm explorers distinct.
+- Web capture data lives under `.erebus/web` in the active workspace and is shared by the parent thread and co-agents that use that workspace.
+- Tool outputs are retained as bounded work-log receipts; offscreen previews suspend when hidden; an unresponsive renderer reloads the web UI without restarting the backend.
+- Claude sessions disable Claude Code hooks and use only Erebus-provided MCP servers, with Claude.ai connectors off by default. Browser extension sessions are control-only until a capture is armed.
+
+### Fixed
+
+- Swarm deliveries reach the coordinator immediately while its turn runs, and closed batches stop cleanly. Read-only Codex and OpenCode sessions keep the managed Argos read tools.
+- OpenCode turn reconciliation, duplicate replies, permissions, compaction, reasoning preservation, and live delivery were stabilized across sessions.
+- Interrupting a turn settles the session back to ready, and co-agent and swarm explorer turns no longer light the taskbar or dock completion indicator.
+- Skill, compaction, portable project folder, Thread Sync export and import, standalone workspace cleanup, browser session import, and microVM lifecycle and removal issues were fixed across providers and platforms.
+
 ## 2.0.0-beta.71 - 2026-12-15
 
 ### Fixed
