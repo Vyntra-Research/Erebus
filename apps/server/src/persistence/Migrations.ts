@@ -74,6 +74,7 @@ import Migration0058 from "./Migrations/058_OpenCodeAssistantMessageDeduplicatio
 import Migration0059 from "./Migrations/059_ToolOutputRetention.ts";
 import Migration0060 from "./Migrations/060_OptionalProjectWorkspace.ts";
 import Migration0061 from "./Migrations/061_SwarmAgents.ts";
+import Migration0062 from "./Migrations/062_OperationsPipelines.ts";
 
 /**
  * Migration loader with all migrations defined inline.
@@ -147,6 +148,7 @@ export const migrationEntries = [
   [59, "ToolOutputRetention", Migration0059],
   [60, "OptionalProjectWorkspace", Migration0060],
   [61, "SwarmAgents", Migration0061],
+  [62, "OperationsPipelines", Migration0062],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

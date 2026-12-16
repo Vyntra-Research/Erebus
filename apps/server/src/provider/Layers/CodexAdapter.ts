@@ -54,6 +54,11 @@ import {
 } from "../../coagents/coagentTools.ts";
 import { EREBUS_SWARM_DYNAMIC_TOOL, isErebusSwarmToolCall } from "../../swarm/swarmTools.ts";
 import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
+import type { OperationsToolControllerShape } from "../../operations/Services/OperationsToolController.ts";
+import {
+  EREBUS_OPERATIONS_DYNAMIC_TOOL,
+  isErebusOperationsToolCall,
+} from "../../operations/operationsTools.ts";
 import {
   EREBUS_RESEARCH_DYNAMIC_TOOL,
   EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS,
@@ -114,6 +119,7 @@ export interface CodexAdapterLiveOptions {
   readonly nativeEventLogger?: EventNdjsonLogger;
   readonly researchToolController?: ResearchToolControllerShape;
   readonly coagentToolController?: CoagentToolControllerShape;
+  readonly operationsToolController?: OperationsToolControllerShape;
   readonly getAgentPersonaDeveloperInstructions?: () => Effect.Effect<string>;
   readonly requestGateway?: {
     readonly endpoint: string;
@@ -1817,6 +1823,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         const projectId = input.projectId ?? null;
         const researchToolController = options?.researchToolController;
         const coagentToolController = options?.coagentToolController;
+        const operationsToolController = options?.operationsToolController;
         const runtimeInput: CodexSessionRuntimeOptions = {
           threadId: input.threadId,
           providerInstanceId: boundInstanceId,
@@ -1835,18 +1842,18 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ? { model: input.modelSelection.model }
             : {}),
           ...(serviceTier ? { serviceTier } : {}),
-          ...(researchToolController || coagentToolController
+          ...(researchToolController || coagentToolController || operationsToolController
             ? {
                 dynamicTools: [
                   ...(researchToolController ? [EREBUS_RESEARCH_DYNAMIC_TOOL] : []),
                   ...(coagentToolController
                     ? [EREBUS_THREADS_DYNAMIC_TOOL, EREBUS_SWARM_DYNAMIC_TOOL]
                     : []),
+                  ...(operationsToolController ? [EREBUS_OPERATIONS_DYNAMIC_TOOL] : []),
                 ],
                 handleDynamicTool: (params) =>
-                  coagentToolController &&
-                  (isErebusThreadsToolCall(params) || isErebusSwarmToolCall(params))
-                    ? coagentToolController.handle(
+                  operationsToolController && isErebusOperationsToolCall(params)
+                    ? operationsToolController.handle(
                         {
                           projectId,
                           threadId: input.threadId,
@@ -1854,8 +1861,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                         },
                         params,
                       )
-                    : researchToolController
-                      ? researchToolController.handle(
+                    : coagentToolController &&
+                        (isErebusThreadsToolCall(params) || isErebusSwarmToolCall(params))
+                      ? coagentToolController.handle(
                           {
                             projectId,
                             threadId: input.threadId,
@@ -1863,18 +1871,30 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                           },
                           params,
                         )
-                      : Effect.succeed({
-                          success: false,
-                          contentItems: [
+                      : researchToolController
+                        ? researchToolController.handle(
                             {
-                              type: "inputText" as const,
-                              text: "The requested Erebus control plane is unavailable.",
+                              projectId,
+                              threadId: input.threadId,
+                              cwd: input.cwd ?? process.cwd(),
                             },
-                          ],
-                        }),
+                            params,
+                          )
+                        : Effect.succeed({
+                            success: false,
+                            contentItems: [
+                              {
+                                type: "inputText" as const,
+                                text: "The requested Erebus control plane is unavailable.",
+                              },
+                            ],
+                          }),
               }
             : {}),
-          ...(mcpSession || researchToolController || coagentToolController
+          ...(mcpSession ||
+          researchToolController ||
+          coagentToolController ||
+          operationsToolController
             ? {
                 getAdditionalDeveloperInstructions: () =>
                   Effect.all([
@@ -1888,6 +1908,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       : Effect.succeed(""),
                     coagentToolController
                       ? coagentToolController.instructions({
+                          projectId,
+                          threadId: input.threadId,
+                          cwd: input.cwd ?? process.cwd(),
+                        })
+                      : Effect.succeed(""),
+                    operationsToolController
+                      ? operationsToolController.instructions({
                           projectId,
                           threadId: input.threadId,
                           cwd: input.cwd ?? process.cwd(),
