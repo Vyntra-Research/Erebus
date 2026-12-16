@@ -160,6 +160,8 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as ThreadSync from "./threadSync/ThreadSyncService.ts";
+import * as OperationsService from "./operations/Services/OperationsService.ts";
+import * as OperationsToolController from "./operations/Services/OperationsToolController.ts";
 import * as Data from "effect/Data";
 
 import { makeOrchestrationIntegrationHarness } from "../integration/OrchestrationEngineHarness.integration.ts";
@@ -696,7 +698,20 @@ const buildAppUnderTest = (options?: {
               Effect.succeed({ disconnected: true, status: disconnectedThreadSyncStatus }),
             pull: () => Effect.die("Thread sync pull is not stubbed in this test"),
             push: () => Effect.die("Thread sync push is not stubbed in this test"),
-            ...options?.layers?.threadSync,
+          }),
+          Layer.mock(OperationsService.OperationsService)({
+            stream: () => Stream.empty,
+            snapshot: () => Effect.succeed({ presets: [], runs: [] }),
+            reconcileStartup: () => Effect.void,
+            handleSessionSet: () => Effect.void,
+          }),
+          Layer.succeed(OperationsToolController.OperationsToolController, {
+            handle: () =>
+              Effect.succeed({
+                success: false,
+                contentItems: [{ type: "inputText" as const, text: "unavailable" }],
+              }),
+            instructions: () => Effect.succeed(""),
           }),
         ),
       ),

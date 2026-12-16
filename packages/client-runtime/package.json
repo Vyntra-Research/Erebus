@@ -139,6 +139,10 @@
       "types": "./src/state/threadSync.ts",
       "default": "./src/state/threadSync.ts"
     },
+    "./state/operations": {
+      "types": "./src/state/operations.ts",
+      "default": "./src/state/operations.ts"
+    },
     "./state/subagentRuntime": {
       "types": "./src/state/subagentRuntime.ts",
       "default": "./src/state/subagentRuntime.ts"

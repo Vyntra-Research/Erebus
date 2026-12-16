@@ -11,10 +11,11 @@ listed, do not call both transports for one operation. The t3-code MCP server
 contains the collaborative browser and web evidence tools.
 
 The current erebus-research tools are calculate_cvss, get_status,
-submit_finding, revise_finding, threads_* for task coordination, and swarm_*
-for read-only explorer swarms. The fallback names map to their dotted native
-tools (for example swarm_start is swarm.start and swarm_deliver is
-swarm.deliver). Delegation routing: threads_* are Erebus co-agents (managed
+submit_finding, revise_finding, threads_* for task coordination, swarm_*
+for read-only explorer swarms, and operations_status, operations_deliver, and
+operations_report_status when an Operations Pipeline is active in this thread.
+The fallback names map to their dotted native tools (for example swarm_start
+is swarm.start and swarm_deliver is swarm.deliver). Delegation routing: threads_* are Erebus co-agents (managed
 child threads for durable horizontal work and parallel workstreams); the
 provider's native subagent tool is separate and vertical-only; swarm_* is broad
 read-only reconnaissance that produces observations, hypotheses, and candidate
