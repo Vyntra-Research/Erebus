@@ -120,6 +120,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as ThreadSync from "./threadSync/ThreadSyncService.ts";
 import * as ThreadSyncGit from "./threadSync/ThreadSyncGit.ts";
+import * as ArgosCollaboration from "./argosCollab/service.ts";
 import * as WebRuntimeBinary from "./webRuntime/WebRuntimeBinary.ts";
 import * as WebRuntimeClient from "./webRuntime/WebRuntimeClient.ts";
 import { OrchestrationLayerLive } from "./orchestration/runtimeLayer.ts";
@@ -444,6 +445,11 @@ const ThreadSyncLayerLive = ThreadSync.layer.pipe(
   Layer.tap((context) => Context.get(context, ThreadSync.ThreadSyncService).start),
 );
 
+const ArgosCollaborationLayerLive = ArgosCollaboration.layer.pipe(
+  Layer.provide(ServerSettingsLayerLive),
+  Layer.tap((context) => Context.get(context, ArgosCollaboration.ArgosCollaborationService).start),
+);
+
 const RuntimeCoreServicesLive = ReactorLayerLive.pipe(
   // Core Services
   Layer.provideMerge(ServerSettingsLayerLive),
@@ -457,6 +463,7 @@ const RuntimeCoreServicesLive = ReactorLayerLive.pipe(
   Layer.provideMerge(Keybindings.layer),
   Layer.provideMerge(ProviderAccountRoutingLayerLive),
   Layer.provideMerge(ThreadSyncLayerLive),
+  Layer.provideMerge(ArgosCollaborationLayerLive),
   // The instance registry is the new routing keystone — text generation,
   // adapter lookup, and runtime ingestion all resolve `ProviderInstanceId`
   // through this layer. Built-in drivers come from `BUILT_IN_DRIVERS`;

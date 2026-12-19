@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0 - 2026-12-19
+
+### Added
+
+- Git-backed Argos collaboration in **Settings -> Collaboration**. Manage multiple repository profiles, each with its own repository URL, unique member identifier, and local `.argos` workspaces; profile edits stay local until you click **Save changes**. Each configured workspace links to a repository folder under `members/<memberId>/bases/<folder>/` and lists the remote base IDs (`<memberId>/<folder>`) whose read-only results join its Argos context; unconfigured workspaces stay local. Erebus syncs saved enabled profiles periodically and on demand, pulls peer bases into read-only snapshots isolated per repository profile, and adds associated peer results to Argos read tools in a separate bounded `collaboration` section with `collab:<memberId>:<baseKey>:<nodeId>` IDs. Write tools only change local bases.
+
 ## 2.0.0 - 2026-12-15
 
 ### Added

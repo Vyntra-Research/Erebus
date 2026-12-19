@@ -202,7 +202,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
         ...(managedArgos
           ? {
               mcpServers: {
-                [MANAGED_ARGOS_MCP_SERVER_NAME]: managedArgosClaudeMcpServer(managedArgos),
+                [MANAGED_ARGOS_MCP_SERVER_NAME]: managedArgosClaudeMcpServer(
+                  managedArgos,
+                  stateDir,
+                ),
               },
             }
           : {}),

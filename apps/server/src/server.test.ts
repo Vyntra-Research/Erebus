@@ -160,6 +160,7 @@ import * as ResourceTelemetry from "./resourceTelemetry/ResourceTelemetry.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as ThreadSync from "./threadSync/ThreadSyncService.ts";
+import * as ArgosCollaboration from "./argosCollab/service.ts";
 import * as Data from "effect/Data";
 
 import { makeOrchestrationIntegrationHarness } from "../integration/OrchestrationEngineHarness.integration.ts";
@@ -432,6 +433,7 @@ const buildAppUnderTest = (options?: {
       DesktopTelemetryReceiver.DesktopTelemetryReceiver["Service"]
     >;
     threadSync?: Partial<ThreadSync.ThreadSyncService["Service"]>;
+    argosCollaboration?: Partial<ArgosCollaboration.ArgosCollaborationService["Service"]>;
   };
 }) =>
   Effect.gen(function* () {
@@ -668,6 +670,12 @@ const buildAppUnderTest = (options?: {
           Layer.mock(ProviderService.ProviderService)({
             uploadFeedback: () => Effect.die("Provider feedback is not stubbed in this test"),
             ...options?.layers?.providerService,
+          }),
+          Layer.mock(ArgosCollaboration.ArgosCollaborationService)({
+            start: Effect.void,
+            getStatus: Effect.succeed({ profiles: [] }),
+            syncNow: () => Effect.die("Argos collaboration sync is not stubbed in this test"),
+            ...options?.layers?.argosCollaboration,
           }),
           Layer.mock(ThreadSync.ThreadSyncService)({
             start: Effect.void,

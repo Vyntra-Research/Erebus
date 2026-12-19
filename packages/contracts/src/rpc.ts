@@ -177,6 +177,10 @@ import {
 import {
   ServerConfigStreamEvent,
   ServerConfig,
+  ServerArgosCollaborationError,
+  ServerArgosCollaborationProfileStatus,
+  ServerArgosCollaborationStatus,
+  ServerArgosCollaborationSyncInput,
   ServerArgosError,
   ServerArgosStatus,
   ServerArgosUpdateResult,
@@ -319,6 +323,8 @@ export const WS_METHODS = {
   serverUpdateProvider: "server.updateProvider",
   serverGetArgosStatus: "server.getArgosStatus",
   serverUpdateArgos: "server.updateArgos",
+  serverGetArgosCollaborationStatus: "server.getArgosCollaborationStatus",
+  serverSyncArgosCollaboration: "server.syncArgosCollaboration",
   serverGetModulesStatus: "server.getModulesStatus",
   serverUpdateModule: "server.updateModule",
   serverListMicroVms: "server.listMicroVms",
@@ -721,6 +727,21 @@ export const WsServerUpdateArgosRpc = Rpc.make(WS_METHODS.serverUpdateArgos, {
   payload: Schema.Struct({}),
   success: ServerArgosUpdateResult,
   error: Schema.Union([ServerArgosError, EnvironmentAuthorizationError]),
+});
+
+export const WsServerGetArgosCollaborationStatusRpc = Rpc.make(
+  WS_METHODS.serverGetArgosCollaborationStatus,
+  {
+    payload: Schema.Struct({}),
+    success: ServerArgosCollaborationStatus,
+    error: Schema.Union([ServerArgosCollaborationError, EnvironmentAuthorizationError]),
+  },
+);
+
+export const WsServerSyncArgosCollaborationRpc = Rpc.make(WS_METHODS.serverSyncArgosCollaboration, {
+  payload: ServerArgosCollaborationSyncInput,
+  success: ServerArgosCollaborationProfileStatus,
+  error: Schema.Union([ServerArgosCollaborationError, EnvironmentAuthorizationError]),
 });
 
 export const WsServerGetModulesStatusRpc = Rpc.make(WS_METHODS.serverGetModulesStatus, {
@@ -1492,6 +1513,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerUpdateProviderRpc,
   WsServerGetArgosStatusRpc,
   WsServerUpdateArgosRpc,
+  WsServerGetArgosCollaborationStatusRpc,
+  WsServerSyncArgosCollaborationRpc,
   WsServerGetModulesStatusRpc,
   WsServerUpdateModuleRpc,
   WsServerListMicroVmsRpc,

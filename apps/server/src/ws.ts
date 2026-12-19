@@ -75,6 +75,7 @@ import { RpcSerialization, RpcServer } from "effect/unstable/rpc";
 
 import * as CheckpointDiffQuery from "./checkpointing/CheckpointDiffQuery.ts";
 import { getArgosStatus, updateArgos } from "./argosMaintenance.ts";
+import * as ArgosCollaboration from "./argosCollab/service.ts";
 import { getModulesStatus, updateModule } from "./pentestModules/maintenance.ts";
 import * as ServerConfig from "./config.ts";
 import * as Keybindings from "./keybindings.ts";
@@ -555,6 +556,7 @@ const makeWsRpcLayer = (
       const resourceTelemetry = yield* ResourceTelemetry.ResourceTelemetry;
       const usage = yield* UsageService.UsageService;
       const threadSync = yield* ThreadSync.ThreadSyncService;
+      const argosCollaboration = yield* ArgosCollaboration.ArgosCollaborationService;
       const webRuntime = Option.getOrElse(
         yield* Effect.serviceOption(WebRuntimeClient.WebRuntimeClient),
         () =>
@@ -2228,6 +2230,18 @@ const makeWsRpcLayer = (
           observeRpcEffect(WS_METHODS.serverGetArgosStatus, getArgosStatus(config.stateDir), {
             "rpc.aggregate": "server",
           }),
+        [WS_METHODS.serverGetArgosCollaborationStatus]: (_input) =>
+          observeRpcEffect(
+            WS_METHODS.serverGetArgosCollaborationStatus,
+            argosCollaboration.getStatus,
+            { "rpc.aggregate": "server" },
+          ),
+        [WS_METHODS.serverSyncArgosCollaboration]: (input) =>
+          observeRpcEffect(
+            WS_METHODS.serverSyncArgosCollaboration,
+            argosCollaboration.syncNow(input.profileId),
+            { "rpc.aggregate": "server" },
+          ),
         [WS_METHODS.serverUpdateArgos]: (_input) =>
           observeRpcEffect(
             WS_METHODS.serverUpdateArgos,

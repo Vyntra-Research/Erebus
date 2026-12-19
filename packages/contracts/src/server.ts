@@ -723,6 +723,70 @@ export class ServerArgosError extends Schema.TaggedErrorClass<ServerArgosError>(
   }
 }
 
+export const ArgosCollaborationSyncState = Schema.Literals([
+  "disabled",
+  "idle",
+  "syncing",
+  "ready",
+  "error",
+]);
+export type ArgosCollaborationSyncState = typeof ArgosCollaborationSyncState.Type;
+
+export const ArgosCollaborationLocalBase = Schema.Struct({
+  baseKey: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  nodeCount: Schema.Int,
+  edgeCount: Schema.Int,
+});
+export type ArgosCollaborationLocalBase = typeof ArgosCollaborationLocalBase.Type;
+
+export const ArgosCollaborationRemoteBase = Schema.Struct({
+  memberId: TrimmedNonEmptyString,
+  baseKey: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  nodeCount: Schema.Int,
+  edgeCount: Schema.Int,
+});
+export type ArgosCollaborationRemoteBase = typeof ArgosCollaborationRemoteBase.Type;
+
+export const ServerArgosCollaborationProfileStatus = Schema.Struct({
+  id: Schema.String,
+  enabled: Schema.Boolean,
+  configured: Schema.Boolean,
+  configurationError: Schema.NullOr(Schema.String),
+  memberId: Schema.String,
+  state: ArgosCollaborationSyncState,
+  lastSyncAt: Schema.NullOr(Schema.String),
+  lastError: Schema.NullOr(Schema.String),
+  localBases: Schema.Array(ArgosCollaborationLocalBase),
+  remoteBases: Schema.Array(ArgosCollaborationRemoteBase),
+});
+export type ServerArgosCollaborationProfileStatus =
+  typeof ServerArgosCollaborationProfileStatus.Type;
+
+export const ServerArgosCollaborationStatus = Schema.Struct({
+  profiles: Schema.Array(ServerArgosCollaborationProfileStatus),
+});
+export type ServerArgosCollaborationStatus = typeof ServerArgosCollaborationStatus.Type;
+
+export const ServerArgosCollaborationSyncInput = Schema.Struct({
+  profileId: TrimmedNonEmptyString,
+});
+export type ServerArgosCollaborationSyncInput = typeof ServerArgosCollaborationSyncInput.Type;
+
+export class ServerArgosCollaborationError extends Schema.TaggedErrorClass<ServerArgosCollaborationError>()(
+  "ServerArgosCollaborationError",
+  {
+    operation: Schema.Literals(["status", "sync"]),
+    detail: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
 export const ServerModuleId = Schema.Literals(["argos", "secrethound", "katana", "subfinder"]);
 export type ServerModuleId = typeof ServerModuleId.Type;
 

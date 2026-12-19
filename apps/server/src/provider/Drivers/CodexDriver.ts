@@ -203,6 +203,7 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
         );
         yield* installManagedArgosForCodex(homeLayout.sharedHomePath, {
           managedRuntimeRoot: path.join(serverConfig.stateDir, "managed", "argos-runtime"),
+          stateDir: serverConfig.stateDir,
         }).pipe(
           Effect.mapError(
             (cause) =>

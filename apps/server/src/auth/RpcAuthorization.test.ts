@@ -49,6 +49,15 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it("separates Argos collaboration status reads from sync operations", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverGetArgosCollaborationStatus)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.serverSyncArgosCollaboration)).toBe(
+      AuthOrchestrationOperateScope,
+    );
+  });
+
   it("reads the reviewer menu under the same scope as the pull request it belongs to", () => {
     // The candidate list is a read like the detail beside it, and asking somebody for a review is
     // a write like every other pull request operation.

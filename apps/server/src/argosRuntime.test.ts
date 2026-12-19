@@ -17,6 +17,7 @@ import {
   installManagedArgosForOpenCode,
   managedArgosClaudeMcpServer,
   refreshManagedArgosRuntime,
+  resolveManagedArgosMcpEntry,
   resolveManagedArgosRuntime,
 } from "./argosRuntime.ts";
 
@@ -49,6 +50,19 @@ const decodeClaudePluginManifest = Schema.decodeUnknownEffect(
 
 it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
   it("adds only the Argos MCP and technical skill to OpenCode config", () => {
+    const runtime = {
+      mcpPath: "C:/erebus/managed/argos/dist/mcp.js",
+      skillRoot: "C:/erebus/managed/argos/plugins/argos/skills/argos",
+      collaborationStateDir: "C:/erebus/state",
+    };
+    const mcpEntry = resolveManagedArgosMcpEntry(runtime, runtime.collaborationStateDir);
+    expect(mcpEntry.args[0]).toMatch(/argosCollabMcp\.(?:ts|mjs)$/);
+    expect(mcpEntry.args.slice(1)).toEqual([
+      "--upstream-mcp",
+      runtime.mcpPath,
+      "--state-dir",
+      mcpEntry.args[4],
+    ]);
     const first = addManagedArgosToOpenCodeConfig(
       JSON.stringify({
         skills: ["C:/user/skills"],
@@ -57,15 +71,9 @@ it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
           servers: { custom: { type: "remote", url: "https://mcp.example" } },
         },
       }),
-      {
-        mcpPath: "C:/erebus/managed/argos/dist/mcp.js",
-        skillRoot: "C:/erebus/managed/argos/plugins/argos/skills/argos",
-      },
+      runtime,
     );
-    const second = addManagedArgosToOpenCodeConfig(JSON.stringify(JSON.parse(first)), {
-      mcpPath: "C:/erebus/managed/argos/dist/mcp.js",
-      skillRoot: "C:/erebus/managed/argos/plugins/argos/skills/argos",
-    });
+    const second = addManagedArgosToOpenCodeConfig(JSON.stringify(JSON.parse(first)), runtime);
 
     expect(JSON.parse(second)).toEqual({
       skills: ["C:/user/skills", "C:/erebus/managed/argos/plugins/argos/skills/argos"],
@@ -75,8 +83,8 @@ it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
           custom: { type: "remote", url: "https://mcp.example" },
           argos: {
             type: "local",
-            command: [process.execPath, "C:/erebus/managed/argos/dist/mcp.js"],
-            environment: { ELECTRON_RUN_AS_NODE: "1" },
+            command: [mcpEntry.command, ...mcpEntry.args],
+            environment: mcpEntry.env,
             disabled: false,
             protocol: "legacy",
           },
@@ -131,12 +139,12 @@ it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
       // The plugin's own server declaration runs `node`, which the host may not
       // have; Erebus registers the server itself.
       expect(yield* fileSystem.exists(path.join(pluginRoot, ".mcp.json"))).toBe(false);
-      expect(managedArgosClaudeMcpServer(runtime)).toEqual({
+      const mcpEntry = resolveManagedArgosMcpEntry(runtime, stateDir);
+      expect(managedArgosClaudeMcpServer(runtime, stateDir)).toEqual({
         type: "stdio",
-        command: process.execPath,
-        args: [runtime.mcpPath],
-        env: { ELECTRON_RUN_AS_NODE: "1" },
+        ...mcpEntry,
       });
+      expect(mcpEntry.args[0]).toMatch(/argosCollabMcp\.(?:ts|mjs)$/);
 
       // A damaged copy is rebuilt on the next session start.
       yield* fileSystem.remove(path.join(pluginRoot, "skills"), { recursive: true });
@@ -213,6 +221,47 @@ it.layer(NodeServices.layer)("managed Argos runtime", (it) => {
       expect(
         yield* fileSystem.exists(path.join(first.marketplaceRoot, ".erebus-managed.json")),
       ).toBe(true);
+    }),
+  );
+
+  it.effect("routes Codex Argos sessions through the collaboration proxy", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "erebus-argos-codex-proxy-",
+      });
+      const codexHome = path.join(root, "codex-home");
+      const stateDir = path.join(root, "state");
+      const installed = yield* installManagedArgosForCodex(codexHome, { stateDir });
+      const cachedManifestPath = path.join(
+        codexHome,
+        "plugins",
+        "cache",
+        "argos-marketplace",
+        "argos",
+        installed.version,
+        ".codex-plugin",
+        "plugin.json",
+      );
+      const manifest = yield* fileSystem
+        .readFileString(path.join(installed.installedPluginRoot, ".codex-plugin", "plugin.json"))
+        .pipe(Effect.flatMap(decodeArgosPluginManifest));
+      const cachedManifest = yield* fileSystem
+        .readFileString(cachedManifestPath)
+        .pipe(Effect.flatMap(decodeArgosPluginManifest));
+      const entry = resolveManagedArgosMcpEntry(installed, stateDir);
+
+      expect(manifest.mcpServers.argos).toEqual({
+        command: entry.command,
+        args: entry.args,
+        env: entry.env,
+      });
+      expect(cachedManifest.mcpServers.argos).toEqual(manifest.mcpServers.argos);
+      expect(entry.args[0]).toMatch(/argosCollabMcp\.(?:ts|mjs)$/);
+      expect(entry.args).toContain("--upstream-mcp");
+      expect(entry.args).toContain(installed.mcpPath);
+      expect(entry.args).toContain("--state-dir");
     }),
   );
 
