@@ -85,6 +85,7 @@ export const updateArgos = Effect.fn("ArgosMaintenance.update")(function* (
     });
     yield* installManagedArgosForCodex(home.sharedHomePath, {
       managedRuntimeRoot: runtimeRoot,
+      stateDir,
     }).pipe(
       Effect.mapError(
         argosError("update", "Argos was updated but its Codex plugin could not be installed."),

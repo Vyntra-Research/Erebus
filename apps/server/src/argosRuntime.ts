@@ -1,8 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - Argos is a filesystem-distributed subprocess dependency.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -73,6 +75,7 @@ export interface ManagedArgosRuntime {
 
 export interface ManagedArgosOpenCodeRuntime extends ManagedArgosRuntime {
   readonly skillRoot: string;
+  readonly collaborationStateDir: string;
 }
 
 export interface ManagedArgosClaudeRuntime extends ManagedArgosRuntime {
@@ -80,12 +83,15 @@ export interface ManagedArgosClaudeRuntime extends ManagedArgosRuntime {
   readonly claudePluginRoot: string;
 }
 
-/** The stdio entry Claude Code uses to start the managed Argos MCP server. */
-export interface ManagedArgosClaudeMcpServer {
-  readonly type: "stdio";
+/** The stdio command providers use to start the managed Argos MCP server. */
+export interface ManagedArgosMcpEntry {
   readonly command: string;
   readonly args: Array<string>;
   readonly env: Record<string, string>;
+}
+
+export interface ManagedArgosClaudeMcpServer extends ManagedArgosMcpEntry {
+  readonly type: "stdio";
 }
 
 export interface ManagedArgosUpdateStatus {
@@ -97,6 +103,7 @@ export interface ManagedArgosUpdateStatus {
 
 export interface ManagedArgosOptions {
   readonly managedRuntimeRoot?: string;
+  readonly stateDir?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly now?: () => number;
   readonly forceUpdateCheck?: boolean;
@@ -137,6 +144,55 @@ interface GitHubLatestRelease {
   readonly draft?: unknown;
   readonly prerelease?: unknown;
   readonly assets?: unknown;
+}
+
+function resolveManagedArgosProxyEntrypoint(): string | null {
+  const modulePath = NodeURL.fileURLToPath(import.meta.url);
+  const moduleDirectory = NodePath.dirname(modulePath);
+  const candidates =
+    NodePath.extname(modulePath) === ".ts"
+      ? ["argosCollabMcp.ts", "argosCollabMcp.mjs"]
+      : ["argosCollabMcp.mjs", "argosCollabMcp.ts"];
+  for (const candidate of candidates) {
+    const candidatePath = NodePath.join(moduleDirectory, candidate);
+    if (NodeFS.existsSync(candidatePath)) return candidatePath;
+  }
+  return null;
+}
+
+/**
+ * Builds the MCP launch entry providers record for Argos. With a state
+ * directory, Erebus routes through its stdio proxy so peer collaboration bases
+ * stay read-only without changing the Argos tool names or schemas.
+ */
+export function resolveManagedArgosMcpEntry(
+  runtime: Pick<ManagedArgosRuntime, "mcpPath">,
+  stateDir?: string,
+): ManagedArgosMcpEntry {
+  if (stateDir !== undefined) {
+    const proxyPath = resolveManagedArgosProxyEntrypoint();
+    if (proxyPath === null) {
+      throw new Error(
+        `Erebus could not find the Argos collaboration MCP entrypoint beside ${NodePath.dirname(NodeURL.fileURLToPath(import.meta.url))}.`,
+      );
+    }
+    return {
+      command: process.execPath,
+      args: [
+        proxyPath,
+        "--upstream-mcp",
+        runtime.mcpPath,
+        "--state-dir",
+        NodePath.resolve(stateDir),
+      ],
+      env: { ELECTRON_RUN_AS_NODE: "1" },
+    };
+  }
+  return {
+    command: process.execPath,
+    args: [runtime.mcpPath],
+    env: { ELECTRON_RUN_AS_NODE: "1" },
+  };
 }
 
 function parseVersion(value: string): readonly [number, number, number] | null {
@@ -558,7 +614,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function addManagedArgosToOpenCodeConfig(
   configContent: string,
-  runtime: Pick<ManagedArgosOpenCodeRuntime, "mcpPath" | "skillRoot">,
+  runtime: Pick<ManagedArgosOpenCodeRuntime, "mcpPath" | "skillRoot" | "collaborationStateDir">,
 ): string {
   const parsed = JSON.parse(configContent.trim() || "{}") as unknown;
   if (!isRecord(parsed)) {
@@ -581,6 +637,7 @@ export function addManagedArgosToOpenCodeConfig(
   if (configuredServers !== undefined && !isRecord(configuredServers)) {
     throw new Error("OpenCode configuration 'mcp.servers' must be an object.");
   }
+  const mcpEntry = resolveManagedArgosMcpEntry(runtime, runtime.collaborationStateDir);
 
   return JSON.stringify({
     ...parsed,
@@ -591,8 +648,8 @@ export function addManagedArgosToOpenCodeConfig(
         ...configuredServers,
         argos: {
           type: "local",
-          command: [process.execPath, runtime.mcpPath],
-          environment: { ELECTRON_RUN_AS_NODE: "1" },
+          command: [mcpEntry.command, ...mcpEntry.args],
+          environment: mcpEntry.env,
           disabled: false,
           protocol: "legacy",
         },
@@ -604,7 +661,7 @@ export function addManagedArgosToOpenCodeConfig(
 async function writeManagedArgosManifest(
   manifestPath: string,
   version: string,
-  mcpEntrypoint: string,
+  mcpEntry: ManagedArgosMcpEntry,
   required: boolean,
 ): Promise<void> {
   const source = await NodeFSP.readFile(manifestPath, "utf8").catch((error: unknown) => {
@@ -629,9 +686,9 @@ async function writeManagedArgosManifest(
   manifest.mcpServers = {
     ...(isRecord(manifest.mcpServers) ? manifest.mcpServers : {}),
     argos: {
-      command: process.execPath,
-      args: [mcpEntrypoint],
-      env: { ELECTRON_RUN_AS_NODE: "1" },
+      command: mcpEntry.command,
+      args: [...mcpEntry.args],
+      env: { ...mcpEntry.env },
     },
   };
   const next = `${JSON.stringify(manifest, null, 2)}\n`;
@@ -738,7 +795,7 @@ export const installManagedArgosForOpenCode = Effect.fn("ArgosRuntime.installFor
         );
         const skillRoot = NodePath.join(runtime.pluginRoot, "skills", "argos");
         await NodeFSP.access(NodePath.join(skillRoot, "SKILL.md"));
-        return { ...runtime, skillRoot };
+        return { ...runtime, skillRoot, collaborationStateDir: NodePath.resolve(stateDir) };
       },
       catch: (cause) =>
         new ArgosRuntimeError({
@@ -812,12 +869,11 @@ async function materializeArgosClaudePlugin(
 
 export function managedArgosClaudeMcpServer(
   runtime: Pick<ManagedArgosRuntime, "mcpPath">,
+  stateDir: string,
 ): ManagedArgosClaudeMcpServer {
   return {
     type: "stdio",
-    command: process.execPath,
-    args: [runtime.mcpPath],
-    env: { ELECTRON_RUN_AS_NODE: "1" },
+    ...resolveManagedArgosMcpEntry(runtime, stateDir),
   };
 }
 
@@ -872,6 +928,7 @@ export const installManagedArgosForCodex = Effect.fn("ArgosRuntime.installForCod
           runtime.version,
         );
       }
+      const mcpEntry = resolveManagedArgosMcpEntry(runtime, options.stateDir);
       const versionsRoot = NodePath.join(codexHome, "managed", "argos");
       const marketplaceRoot = NodePath.join(versionsRoot, runtime.version);
       const installedPluginRoot = NodePath.join(marketplaceRoot, "plugins", "argos");
@@ -929,7 +986,7 @@ export const installManagedArgosForCodex = Effect.fn("ArgosRuntime.installForCod
         );
       }
 
-      await writeManagedArgosManifest(manifestPath, runtime.version, runtime.mcpPath, true);
+      await writeManagedArgosManifest(manifestPath, runtime.version, mcpEntry, true);
       const cachedPluginRoot = NodePath.join(
         codexHome,
         "plugins",
@@ -955,7 +1012,7 @@ export const installManagedArgosForCodex = Effect.fn("ArgosRuntime.installForCod
         // initial turn without the Argos skill even though its MCP loads later.
         await copyFilesystemTree(installedPluginRoot, cachedPluginRoot);
       }
-      await writeManagedArgosManifest(cachedManifestPath, runtime.version, runtime.mcpPath, true);
+      await writeManagedArgosManifest(cachedManifestPath, runtime.version, mcpEntry, true);
 
       const configPath = NodePath.join(codexHome, "config.toml");
       const currentConfig = await NodeFSP.readFile(configPath, "utf8").catch((error: unknown) => {

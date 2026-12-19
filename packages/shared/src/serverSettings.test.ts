@@ -20,6 +20,58 @@ import {
 } from "./serverSettings.ts";
 
 describe("serverSettings helpers", () => {
+  it("replaces Argos collaboration repository profiles instead of merging their entries", () => {
+    const workspaces = [
+      {
+        workspacePath: "/research/target",
+        folder: "target",
+        remoteIds: ["bob/notes"],
+      },
+    ];
+    const firstProfile = {
+      id: "team-memory",
+      enabled: true,
+      repositoryUrl: "https://github.com/org/argos-memory.git",
+      memberId: "alice",
+      workspaces,
+    };
+    const secondProfile = {
+      id: "client-work",
+      enabled: false,
+      repositoryUrl: "git@github.com:org/client-notes.git",
+      memberId: "alice-work",
+      workspaces: [],
+    };
+    const configured = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      argosCollaboration: { profiles: [firstProfile, secondProfile] },
+    });
+    expect(configured.argosCollaboration).toEqual({
+      profiles: [firstProfile, secondProfile],
+    });
+
+    const paused = applyServerSettingsPatch(configured, {
+      argosCollaboration: {
+        profiles: [{ ...firstProfile, enabled: false }, secondProfile],
+      },
+    });
+    expect(paused.argosCollaboration.profiles).toHaveLength(2);
+    expect(paused.argosCollaboration.profiles[0]).toMatchObject({
+      id: "team-memory",
+      enabled: false,
+      workspaces,
+    });
+
+    const removedFirst = applyServerSettingsPatch(paused, {
+      argosCollaboration: { profiles: [secondProfile] },
+    });
+    expect(removedFirst.argosCollaboration).toEqual({ profiles: [secondProfile] });
+
+    const cleared = applyServerSettingsPatch(removedFirst, {
+      argosCollaboration: { profiles: [] },
+    });
+    expect(cleared.argosCollaboration).toEqual({ profiles: [] });
+  });
+
   it("resolves a per-model input limit with the default fallback", () => {
     const instanceId = ProviderInstanceId.make("codex");
     const settings = {

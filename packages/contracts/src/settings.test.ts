@@ -518,6 +518,104 @@ describe("ServerSettings pentest modules", () => {
   });
 });
 
+describe("ServerSettings Argos collaboration", () => {
+  it("defaults to no repository profiles", () => {
+    expect(decodeServerSettings({}).argosCollaboration).toEqual({ profiles: [] });
+    expect(DEFAULT_SERVER_SETTINGS.argosCollaboration).toEqual({ profiles: [] });
+  });
+
+  it("accepts multiple repository profiles and trims collaboration strings", () => {
+    const patch = decodeServerSettingsPatch({
+      argosCollaboration: {
+        profiles: [
+          {
+            id: "  team-memory  ",
+            enabled: true,
+            repositoryUrl: "  https://github.com/org/argos-memory.git  ",
+            memberId: "  alice  ",
+            workspaces: [
+              {
+                workspacePath: "  /research/target  ",
+                folder: "  target  ",
+                remoteIds: ["  bob/notes  "],
+              },
+            ],
+          },
+          {
+            id: "client-work",
+            enabled: false,
+            repositoryUrl: "git@github.com:org/client-notes.git",
+            memberId: "alice-work",
+            workspaces: [],
+          },
+        ],
+      },
+    });
+
+    expect(patch.argosCollaboration).toEqual({
+      profiles: [
+        {
+          id: "team-memory",
+          enabled: true,
+          repositoryUrl: "https://github.com/org/argos-memory.git",
+          memberId: "alice",
+          workspaces: [
+            {
+              workspacePath: "/research/target",
+              folder: "target",
+              remoteIds: ["bob/notes"],
+            },
+          ],
+        },
+        {
+          id: "client-work",
+          enabled: false,
+          repositoryUrl: "git@github.com:org/client-notes.git",
+          memberId: "alice-work",
+          workspaces: [],
+        },
+      ],
+    });
+  });
+
+  it("rejects oversized collaboration values at the schema boundary", () => {
+    expect(() =>
+      decodeServerSettingsPatch({
+        argosCollaboration: {
+          profiles: [
+            {
+              id: "team",
+              repositoryUrl: `https://github.com/org/${"x".repeat(2_001)}.git`,
+            },
+          ],
+        },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeServerSettingsPatch({
+        argosCollaboration: { profiles: [{ id: "team", memberId: "x".repeat(65) }] },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeServerSettingsPatch({
+        argosCollaboration: { profiles: [{ id: "x".repeat(49) }] },
+      }),
+    ).toThrow();
+    expect(() =>
+      decodeServerSettingsPatch({
+        argosCollaboration: {
+          profiles: [
+            {
+              id: "team",
+              workspaces: [{ folder: "x".repeat(49), remoteIds: ["x".repeat(129)] }],
+            },
+          ],
+        },
+      }),
+    ).toThrow();
+  });
+});
+
 describe("ServerSettingsPatch string normalization", () => {
   it("trims string settings while decoding patches", () => {
     const patch = decodeServerSettingsPatch({

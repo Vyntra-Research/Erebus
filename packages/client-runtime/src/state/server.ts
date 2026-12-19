@@ -768,6 +768,11 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.serverGetArgosStatus,
       staleTimeMs: 5_000,
     }),
+    argosCollaborationStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:argos-collaboration-status",
+      tag: WS_METHODS.serverGetArgosCollaborationStatus,
+      staleTimeMs: 2_000,
+    }),
     modulesStatus: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:modules-status",
       tag: WS_METHODS.serverGetModulesStatus,
@@ -808,6 +813,14 @@ export function createServerEnvironmentAtoms<R, E>(
       concurrency: {
         mode: "singleFlight",
         key: ({ environmentId }) => environmentId,
+      },
+    }),
+    syncArgosCollaboration: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:sync-argos-collaboration",
+      tag: WS_METHODS.serverSyncArgosCollaboration,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) => `${environmentId}:${input.profileId}`,
       },
     }),
     updateModule: createEnvironmentRpcCommand(runtime, {

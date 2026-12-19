@@ -727,6 +727,43 @@ export const PentestModulesSettings = Schema.Struct({
 }).pipe(Schema.withDecodingDefault(Effect.succeed({})));
 export type PentestModulesSettings = typeof PentestModulesSettings.Type;
 
+export const ArgosCollaborationWorkspaceSettings = Schema.Struct({
+  workspacePath: TrimmedString.check(Schema.isMaxLength(2_000)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  folder: TrimmedString.check(Schema.isMaxLength(48)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  remoteIds: Schema.Array(TrimmedString.check(Schema.isMaxLength(128))).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+}).pipe(Schema.withDecodingDefault(Effect.succeed({})));
+export type ArgosCollaborationWorkspaceSettings = typeof ArgosCollaborationWorkspaceSettings.Type;
+
+export const ArgosCollaborationProfileSettings = Schema.Struct({
+  id: TrimmedString.check(Schema.isMaxLength(48)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  repositoryUrl: TrimmedString.check(Schema.isMaxLength(2_000)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  memberId: TrimmedString.check(Schema.isMaxLength(64)).pipe(
+    Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  workspaces: Schema.Array(ArgosCollaborationWorkspaceSettings).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+}).pipe(Schema.withDecodingDefault(Effect.succeed({})));
+export type ArgosCollaborationProfileSettings = typeof ArgosCollaborationProfileSettings.Type;
+
+export const ArgosCollaborationSettings = Schema.Struct({
+  profiles: Schema.Array(ArgosCollaborationProfileSettings).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+}).pipe(Schema.withDecodingDefault(Effect.succeed({})));
+export type ArgosCollaborationSettings = typeof ArgosCollaborationSettings.Type;
+
 export const ModelInputLimit = Schema.Struct({
   instanceId: ProviderInstanceId,
   model: TrimmedNonEmptyString,
@@ -796,6 +833,7 @@ export const ServerSettings = Schema.Struct({
   swarmDefaults: SwarmDefaultsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   researchSupervision: ResearchSupervisionSettings,
   pentestModules: PentestModulesSettings,
+  argosCollaboration: ArgosCollaborationSettings,
   backgroundActivity: BackgroundActivitySettings,
   // Legacy flat fields retained for old settings files and old clients. New
   // consumers should resolve `backgroundActivity` instead.
@@ -1075,6 +1113,11 @@ export const ServerSettingsPatch = Schema.Struct({
           providerConfigPath: Schema.optionalKey(TrimmedString),
         }),
       ),
+    }),
+  ),
+  argosCollaboration: Schema.optionalKey(
+    Schema.Struct({
+      profiles: Schema.optionalKey(Schema.Array(ArgosCollaborationProfileSettings)),
     }),
   ),
   backgroundActivity: Schema.optionalKey(

@@ -151,6 +151,7 @@ export function applyServerSettingsPatch(
     modelInputLimits,
     coagentDefaults,
     swarmDefaults,
+    argosCollaboration,
     ...patchForMerge
   } = patch;
   const currentBackgroundActivity = normalizeServerBackgroundActivitySettings(current);
@@ -203,6 +204,9 @@ export function applyServerSettingsPatch(
       : { backgroundActivity: currentBackgroundActivity }),
     ...(backgroundActivity === undefined && backgroundActivityPatch !== undefined
       ? { backgroundActivity: backgroundActivityPatch }
+      : {}),
+    ...(argosCollaboration?.profiles !== undefined
+      ? { argosCollaboration: { profiles: argosCollaboration.profiles } }
       : {}),
     ...(patch.providerInstances !== undefined
       ? { providerInstances: patch.providerInstances }

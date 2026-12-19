@@ -7,6 +7,7 @@ export type SettingsPath =
   | "/settings/providers"
   | "/settings/research"
   | "/settings/modules"
+  | "/settings/collaboration"
   | "/settings/microvms"
   | "/settings/integrations"
   | "/settings/source-control"
@@ -34,6 +35,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/providers": "Providers",
   "/settings/research": "Research",
   "/settings/modules": "Modules",
+  "/settings/collaboration": "Collaboration",
   "/settings/microvms": "MicroVMs",
   "/settings/integrations": "Integrations",
   "/settings/source-control": "Source Control",
@@ -77,6 +79,16 @@ export const SETTINGS_SEARCH_ITEMS = [
     id: "module-subfinder",
     title: "Subfinder",
     to: "/settings/modules",
+  },
+  {
+    id: "argos-collaboration",
+    title: "Argos collaboration",
+    to: "/settings/collaboration",
+  },
+  {
+    id: "argos-collaboration-workspaces",
+    title: "Shared bases",
+    to: "/settings/collaboration",
   },
   {
     id: "research-evaluator-model",

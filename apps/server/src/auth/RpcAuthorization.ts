@@ -36,6 +36,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverUpdateProvider]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverGetArgosStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.serverUpdateArgos]: AuthOrchestrationOperateScope,
+  [WS_METHODS.serverGetArgosCollaborationStatus]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverSyncArgosCollaboration]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverGetModulesStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.serverUpdateModule]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverListMicroVms]: AuthOrchestrationReadScope,

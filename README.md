@@ -119,6 +119,7 @@ Open **Settings > Providers** to add Codex or OpenCode. Erebus stores Codex acco
 - [Persistent microVMs](./docs/user/microvms.md)
 - [Standalone threads and project organization](./docs/user/thread-sidebar.md)
 - [Thread history sync through Git](./docs/user/thread-sync.md)
+- [Argos collaboration through Git](./docs/user/argos-collaboration.md)
 - [Appearance and wallpapers](./docs/user/appearance.md)
 - [Storage cleanup](./docs/user/storage.md)
 - [Updates](./docs/user/updating.md)

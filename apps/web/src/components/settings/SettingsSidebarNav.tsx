@@ -19,6 +19,7 @@ import {
   PaletteIcon,
   SearchIcon,
   Settings2Icon,
+  Share2Icon,
   ShieldCheckIcon,
   XIcon,
 } from "lucide-react";
@@ -55,6 +56,7 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/providers": BotIcon,
   "/settings/research": ShieldCheckIcon,
   "/settings/modules": PackageIcon,
+  "/settings/collaboration": Share2Icon,
   "/settings/microvms": BoxIcon,
   "/settings/integrations": BlocksIcon,
   "/settings/source-control": GitBranchIcon,
