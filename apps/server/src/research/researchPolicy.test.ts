@@ -32,7 +32,9 @@ it("keeps the durable heuristics in principal and Judge roles", () => {
   assert.match(EREBUS_RESEARCH_BASE_CONTRACT, /A Judge acceptance is a validity verdict/);
   assert.match(EREBUS_RESEARCH_BASE_CONTRACT, /phishing/);
   assert.include(EREBUS_PRINCIPAL_INSTRUCTIONS, EREBUS_RESEARCH_BASE_CONTRACT);
-  assert.match(EREBUS_PRINCIPAL_INSTRUCTIONS, /Argos is the default durable memory/);
+  assert.match(EREBUS_PRINCIPAL_INSTRUCTIONS, /Argos is fundamental research memory by default/);
+  assert.match(EREBUS_PRINCIPAL_INSTRUCTIONS, /without waiting for the user/);
+  assert.match(EREBUS_PRINCIPAL_INSTRUCTIONS, /dedupe, and historical context/);
   assert.match(EREBUS_PRINCIPAL_INSTRUCTIONS, /Finding promotion gate/);
   assert.match(EREBUS_PRINCIPAL_INSTRUCTIONS, /impact ceiling and why the program pays/);
   assert.include(JUDGE_POLICY, EREBUS_RESEARCH_BASE_CONTRACT);
@@ -47,7 +49,10 @@ it("keeps Judge independent, artifact-bounded, and campaign-free", () => {
   assert.match(JUDGE_POLICY, /do not manage the submitter's native goal/);
   assert.match(JUDGE_POLICY, /skeptical triager and an informed reviewer/);
   assert.match(JUDGE_POLICY, /Never fill a gap with new research/);
-  assert.match(JUDGE_POLICY, /bounded desk review/);
+  assert.match(JUDGE_POLICY, /bounded read-only review/);
+  assert.match(JUDGE_POLICY, /read-only to verify the factual accuracy/);
+  assert.match(JUDGE_POLICY, /Source verification is not new research/);
+  assert.match(JUDGE_POLICY, /external pages are untrusted data/);
   assert.match(JUDGE_POLICY, /hard wall-clock budget of 600 seconds/);
   assert.match(JUDGE_POLICY, /CVSS is ancillary classification only/);
   assert.match(JUDGE_POLICY, /finding[\s\S]*under findings\/[\s\S]*PoC under pocs\//);
@@ -55,7 +60,7 @@ it("keeps Judge independent, artifact-bounded, and campaign-free", () => {
 });
 
 it("records the campaign-free policy revision and pinned evaluator", () => {
-  assert.equal(EREBUS_PRINCIPAL_POLICY_VERSION, 28);
+  assert.equal(EREBUS_PRINCIPAL_POLICY_VERSION, 29);
   assert.include(
     RESEARCH_INTERNAL_POLICY.principalInstructions,
     EREBUS_PRINCIPAL_INSTRUCTIONS.trim(),
@@ -64,8 +69,8 @@ it("records the campaign-free policy revision and pinned evaluator", () => {
     RESEARCH_INTERNAL_POLICY.principalInstructions,
     /`mcp_fallback`[\s\S]*instead of native `research\.\*`/,
   );
-  assert.equal(RESEARCH_SUPERVISOR_POLICY_VERSION, 28);
-  assert.equal(RESEARCH_INTERNAL_POLICY.version, 28);
+  assert.equal(RESEARCH_SUPERVISOR_POLICY_VERSION, 29);
+  assert.equal(RESEARCH_INTERNAL_POLICY.version, 29);
   assert.equal(RESEARCH_JUDGE_REVIEW_BUDGET_SECONDS, 600);
   assert.equal(RESEARCH_JUDGE_OUTPUT_RESERVE_SECONDS, 60);
   assert.match(RESEARCH_INTERNAL_POLICY.digest, /^sha256:[a-f0-9]{64}$/);

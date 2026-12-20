@@ -50,7 +50,9 @@ type CodexJsonOperation =
 export const codexTextGenerationExecutionPolicyArgs = (
   operation: CodexJsonOperation,
 ): ReadonlyArray<string> =>
-  operation === "generateStructured" ? ["--approve-for-me"] : ["-s", "read-only"];
+  operation === "generateStructured"
+    ? ["-s", "read-only", "--config", 'web_search="live"']
+    : ["-s", "read-only"];
 
 /**
  * Build a Codex text-generation closure bound to a specific `CodexSettings`

@@ -33,6 +33,8 @@ finding explains why no PoC applies. Never invent campaignId, contractId, or
 contractRevision to satisfy a legacy schema. Campaign lifecycle tools are
 obsolete and must not be called. Research itself needs no setup operation.
 
+Argos remains the default connected research memory. Search it before starting or resuming a research line for existing context, dedupe, and historical intel, and proactively record every durable new target fact, correction, relation, and conclusion without waiting for the user to ask.
+
 If a fallback tool is not initially listed, discover it on erebus-research
 before claiming the Judge is unavailable. Do not reuse a browser credential,
 edit authentication, recreate this task, or submit through a legacy campaign

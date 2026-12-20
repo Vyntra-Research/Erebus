@@ -20,6 +20,9 @@ const runtimeMock = {
     promptUrls: [] as string[],
     authHeaders: [] as Array<string | null>,
     closeCalls: [] as string[],
+    sessionCreateCalls: [] as Array<{
+      permission?: Array<{ permission: string; pattern: string; action: string }>;
+    }>,
     sessionCreateError: undefined as unknown,
     sessionResult: undefined as { data?: { id: string } } | undefined,
     promptRequestError: undefined as unknown,
@@ -32,6 +35,7 @@ const runtimeMock = {
     this.state.promptUrls.length = 0;
     this.state.authHeaders.length = 0;
     this.state.closeCalls.length = 0;
+    this.state.sessionCreateCalls.length = 0;
     this.state.sessionCreateError = undefined;
     this.state.sessionResult = undefined;
     this.state.promptRequestError = undefined;
@@ -67,7 +71,10 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntimeShape = {
   createOpenCodeSdkClient: ({ baseUrl, serverPassword }) =>
     ({
       session: {
-        create: async () => {
+        create: async (input: {
+          permission?: Array<{ permission: string; pattern: string; action: string }>;
+        }) => {
+          runtimeMock.state.sessionCreateCalls.push(input);
           if (runtimeMock.state.sessionCreateError !== undefined) {
             throw runtimeMock.state.sessionCreateError;
           }
@@ -209,6 +216,21 @@ it.layer(OpenCodeTextGenerationTestLayer)("OpenCodeTextGeneration", (it) => {
         });
 
         expect(result).toEqual({ verdict: "pass" });
+        const permissions = runtimeMock.state.sessionCreateCalls.at(-1)?.permission ?? [];
+        expect(permissions).toContainEqual({ permission: "*", pattern: "*", action: "deny" });
+        expect(permissions).toContainEqual({ permission: "read", pattern: "*", action: "allow" });
+        expect(permissions).toContainEqual({
+          permission: "webfetch",
+          pattern: "*",
+          action: "allow",
+        });
+        expect(permissions).toContainEqual({
+          permission: "websearch",
+          pattern: "*",
+          action: "allow",
+        });
+        expect(permissions.find((rule) => rule.permission === "edit")).toBeUndefined();
+        expect(permissions.find((rule) => rule.permission === "bash")).toBeUndefined();
       }),
     ),
   );

@@ -10,7 +10,7 @@ Erebus keeps a short set of rules in the principal and co-agent context. These c
 
 The rules apply when the agent ranks, narrows, discards, reopens, or promotes a path. A failed test closes the path it exercised. Protection claims stay bounded to the routes covered by evidence. New evidence reopens any conclusion whose premise changed.
 
-Argos is the connected memory for current research. Erebus installs its MCP and operational skill for enabled providers. The agent records canonical nodes and typed relations directly in each project's `.argos/` graph.
+Argos is the connected memory for current research and is used by default without needing a user reminder. Erebus installs its MCP and operational skill for enabled providers. Before starting or resuming a research line, the agent searches Argos for existing nodes, relations, dedupe, and historical context. As durable new target facts, corrections, negative results, evidence edges, or conclusions appear, it proactively records them in the canonical node and links them in each project's `.argos/` graph. Co-agents receive the same rule, while swarm explorers can query Argos read-only.
 
 Erebus also supplies eight research skills: codebase research, web research, chain discovery, exploit validation, evidence testing, adaptive fuzzing, external intelligence, and finding reports. They are focused references, not a mandatory checklist. The agent uses the ones that help the current path.
 
@@ -49,7 +49,7 @@ Both submission tools use this shape:
 
 The Judge handoff consists of the finding and working PoC.
 
-When a submission returns `accepted: true`, the agent ends its turn. The Judge reads the submitted artifacts in a separate bounded desk review. Erebus stores the result and starts a follow-up turn when the task is idle.
+When a submission returns `accepted: true`, the agent ends its turn. The Judge reads the submitted artifacts in a separate bounded read-only review. It can also consult external documentation and public web sources read-only to verify the finding's factual claims, documented behavior, versions, scope, advisories, and gaps, and records the external sources it relied on in its gate evidence or next action. It does not execute the PoC, perform fresh practical validation, search the wider source tree, or complete missing exploit proof for the submitter. Erebus stores the result and starts a follow-up turn when the task is idle.
 
 Judge verdicts mean:
 
