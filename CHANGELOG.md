@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.1 - 2026-12-19
+
+### Changed
+
+- Research agents now treat Argos as fundamental research memory by default: search before starting or resuming a research line for existing context, dedupe, and historical intel, and proactively record durable new target facts, corrections, negative results, relations, and conclusions without waiting for the user to ask.
+- The independent Judge can now perform read-only source verification using external documentation and public web sources to check the factual accuracy, documented behavior, versions, scope, advisories, and gaps of a submitted finding. It still does not execute the PoC, perform fresh practical validation, search the wider source tree, or complete missing exploit proof for the submitter, and it records the external sources it relied on.
+
 ## 2.1.0 - 2026-12-19
 
 ### Added

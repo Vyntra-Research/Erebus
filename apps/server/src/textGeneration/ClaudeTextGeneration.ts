@@ -49,7 +49,7 @@ import {
 } from "../provider/Drivers/ClaudeHome.ts";
 
 const CLAUDE_TIMEOUT_MS = 180_000;
-const CLAUDE_READ_ONLY_TOOLS = "Read,Grep,Glob";
+const CLAUDE_READ_ONLY_TOOLS = "Read,Grep,Glob,WebSearch,WebFetch";
 
 /**
  * Schema for the wrapper JSON returned by `claude -p --output-format json`.
@@ -131,7 +131,7 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
     outputSchemaJson: S;
     modelSelection: ModelSelection;
     timeoutMs?: number;
-    /** Limit the run to reading files, for isolated reviews such as the research Judge. */
+    /** Limit the run to read-only source verification, for isolated reviews such as the research Judge. */
     readOnly?: boolean;
   }): Effect.fn.Return<S["Type"], TextGenerationError, S["DecodingServices"]> {
     const jsonSchemaStr = yield* encodeJsonForOperation(
@@ -182,8 +182,9 @@ export const makeClaudeTextGeneration = Effect.fn("makeClaudeTextGeneration")(fu
           resolveClaudeApiModelId(modelSelection),
           ...(cliEffort ? ["--effort", cliEffort] : []),
           ...(settingsJson ? ["--settings", settingsJson] : []),
-          // Read-only reviews get the file reading tools and no MCP servers, so
-          // skipping permission prompts cannot let them write or run anything.
+          // Read-only reviews get file-reading and public web source verification
+          // tools and no MCP servers, so skipping permission prompts cannot let
+          // them write or run anything.
           ...(readOnly ? ["--tools", CLAUDE_READ_ONLY_TOOLS, "--strict-mcp-config"] : []),
           "--dangerously-skip-permissions",
         ],

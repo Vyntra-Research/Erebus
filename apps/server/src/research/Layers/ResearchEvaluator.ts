@@ -115,19 +115,22 @@ const makeResearchEvaluator = Effect.gen(function* () {
         const environmentJson = encodeJson({
           workspaceRoot: input.cwd,
           filesystemMode: "read-only",
-          reviewMode: "bounded-artifact-audit",
+          reviewMode: "bounded-read-only-review",
+          externalDocumentationVerificationAllowed: true,
+          publicWebSourceVerificationAllowed: true,
           wallClockBudgetSeconds: RESEARCH_INTERNAL_POLICY.judgeReviewBudgetSeconds,
           outputReserveSeconds: RESEARCH_INTERNAL_POLICY.judgeOutputReserveSeconds,
           practicalRevalidationAllowed: false,
+          newResearchAllowed: false,
           artifactManifest,
           argosPolicy:
-            "Do not require Argos access and do not mutate Argos. The delivered finding and PoC must stand on their own.",
+            "Argos access is optional and read-only; never mutate Argos. The delivered finding and PoC must stand on their own.",
         });
         return yield* generate({
           cwd: input.cwd,
           modelSelection: input.modelSelection,
           schema: JudgeAssessment,
-          prompt: `${RESEARCH_INTERNAL_POLICY.judgeInstructions}\n\nJUDGE ENVIRONMENT:\n${environmentJson}\n\nFIXED EREBUS GATES:\n${encodeJson(RESEARCH_INTERNAL_POLICY.judgeGates)}\n\nThe manifest is a path-discovery aid, not evidence. Read the finding document and inspect only the bounded PoC material needed to check its claims. Do not ask for a ZIP, hash, report bundle, or alternate path. If the delivery lacks a material fact, decide the matching gate from that absence instead of searching for substitute evidence.\n\nPRIOR REVIEW AUDIT:\n${encodeJson(input.priorEvaluations)}\n\nPrior evaluations are audit context, not authoritative verdicts. A reviewBlocked entry records evaluator failure and must not count against the immutable submission.\n\nFINDING HANDOFF:\n${encodeJson(input.finding)}`,
+          prompt: `${RESEARCH_INTERNAL_POLICY.judgeInstructions}\n\nJUDGE ENVIRONMENT:\n${environmentJson}\n\nFIXED EREBUS GATES:\n${encodeJson(RESEARCH_INTERNAL_POLICY.judgeGates)}\n\nThe manifest is a path-discovery aid, not evidence. Read the finding document and inspect only the bounded PoC material needed to check its claims. Do not ask for a ZIP, hash, report bundle, or alternate path. Use read-only external documentation and public web sources only to verify the factual claims, versions, scope, advisories, and gaps in the submitted finding; do not perform new research or complete missing proof for the submitter. Record the external sources you rely on in gate evidence or the next action. If the delivery lacks a material fact, decide the matching gate from that absence instead of filling it yourself.\n\nPRIOR REVIEW AUDIT:\n${encodeJson(input.priorEvaluations)}\n\nPrior evaluations are audit context, not authoritative verdicts. A reviewBlocked entry records evaluator failure and must not count against the immutable submission.\n\nFINDING HANDOFF:\n${encodeJson(input.finding)}`,
         });
       }),
   });

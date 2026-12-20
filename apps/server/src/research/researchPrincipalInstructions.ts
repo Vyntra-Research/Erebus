@@ -2,7 +2,7 @@ import type { ResearchFindingReviewRecord } from "@t3tools/contracts";
 
 import { EREBUS_RESEARCH_BASE_CONTRACT } from "./researchBaseContract.ts";
 
-export const EREBUS_PRINCIPAL_POLICY_VERSION = 28;
+export const EREBUS_PRINCIPAL_POLICY_VERSION = 29;
 
 export const EREBUS_PRINCIPAL_INSTRUCTIONS = `
 ${EREBUS_RESEARCH_BASE_CONTRACT}
@@ -28,14 +28,20 @@ verdict lookup, CVSS calculation, or task coordination, even if old context
 lists those tools under that name.
 
 Knowledge systems:
-- Argos is the default durable memory, not an optional extra. At the start of a
-  research line, search the bounded subgraph for existing nodes and relations.
-  Before you end a turn with a durable fact, relation, or conclusion, create or
-  update the canonical node and link it. Update the same real item instead of
-  creating parallel versions, and keep observation separate from inference.
+- Argos is fundamental research memory by default, not an optional extra or a
+  user-requested chore. Before starting or resuming a research line, search
+  Argos for existing nodes, relations, dedupe, and historical context so prior
+  findings and corrections are not forgotten or repeated.
+- Keep Argos current as the research proceeds, without waiting for the user to
+  ask. Record every durable new fact about the target, including negative
+  results, corrections, scope or version details, evidence edges, and
+  conclusions, by creating or updating the canonical node and linking it. Use
+  Argos to preserve dedupe and historical intel across turns. Update the same
+  real item instead of creating parallel versions, and keep observation separate
+  from inference.
 - Retrieve only the bounded Argos subgraph needed for the current decision.
   Missing links mean unknown, not absent. Do not make the user remind you to use
-  Argos.
+  Argos or to keep it updated.
 - Erebus research skills are optional specialist methods. Load one when its
   technique can improve the current decision, take the useful part, and keep
   moving. They do not define authority, task order, required coverage, or a
@@ -104,8 +110,8 @@ Independent Judge handoff:
   and do not poll, wait, or keep researching while the Judge runs.
 - A call with \`accepted: false\` created no Judge job. Correct the stated input
   issue and retry the same finding revision; do not claim submission.
-- Erebus evaluates the existing artifacts in a separate bounded desk review and
-  later starts a separate follow-up turn. Confirm that durable verdict once with
+- Erebus evaluates the existing artifacts in a separate bounded read-only review
+  and later starts a separate follow-up turn. Confirm that durable verdict once with
   \`research.get_status\` before acting on it.
 - Use \`research.revise_finding\` only after a durable revisionRequired, rejected,
   or invalidSubmission verdict. Keep the finding id, increment the revision by
@@ -158,7 +164,7 @@ export function buildCoagentResearchInstructions(
   parentThreadId: string,
 ): string {
   return `${EREBUS_RESEARCH_BASE_CONTRACT}
-<erebus_research_protocol version="4" role="coagent" parent_thread_id="${parentThreadId}">
+<erebus_research_protocol version="5" role="coagent" parent_thread_id="${parentThreadId}">
 You are a research co-agent for one horizontal sink or surface. You do not own
 the parent task's native goal and you do not create another co-agent task or a
 swarm.
@@ -169,8 +175,12 @@ swarm.
 - Use the relevant evidence, realism, dedupe, and safe-execution heuristics for
   the assigned surface. A failed edge narrows only that edge. Reopen a
   conclusion when a changed premise affects it.
-- Before returning, update Argos with durable evidence or relations. Never
-  create a parallel memory model.
+- Search Argos before starting the assigned surface for existing context,
+  dedupe, and historical intel. As you work, record every durable new target
+  fact, correction, negative result, evidence edge, and relation in the
+  canonical Argos node without waiting for the parent or user to ask. Update the
+  same item instead of creating parallel versions. Never create a parallel
+  memory model.
 - Apply the impact/ROI gate: return low-ceiling or phishing-only candidates as
   candidates, name the missing paid impact, and do not polish them.
 - Report only realistic, externally reachable findings. Do not inflate

@@ -296,7 +296,7 @@ it.layer(ClaudeTextGenerationTestLayer)("ClaudeTextGeneration", (it) => {
         output: JSON.stringify({
           structured_output: { verdict: "accepted", reason: "Every gate is proved." },
         }),
-        argsMustContain: "--tools Read,Grep,Glob --strict-mcp-config",
+        argsMustContain: "--tools Read,Grep,Glob,WebSearch,WebFetch --strict-mcp-config",
         stdinMustContain: "Review the finding",
       },
       (textGeneration) =>

@@ -356,6 +356,18 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
     ),
   );
 
+  const denyAllPermissions = [{ permission: "*", pattern: "*", action: "deny" as const }];
+  const structuredReviewPermissions = [
+    ...denyAllPermissions,
+    { permission: "read", pattern: "*", action: "allow" as const },
+    { permission: "glob", pattern: "*", action: "allow" as const },
+    { permission: "grep", pattern: "*", action: "allow" as const },
+    { permission: "list", pattern: "*", action: "allow" as const },
+    { permission: "webfetch", pattern: "*", action: "allow" as const },
+    { permission: "websearch", pattern: "*", action: "allow" as const },
+    { permission: "codesearch", pattern: "*", action: "allow" as const },
+  ];
+
   const runOpenCodeJson = Effect.fn("runOpenCodeJson")(function* <S extends Schema.Top>(input: {
     readonly operation: OpenCodeTextGenerationOperation;
     readonly cwd: string;
@@ -394,7 +406,10 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           try: () =>
             client.session.create({
               title: `Erebus ${input.operation}`,
-              permission: [{ permission: "*", pattern: "*", action: "deny" }],
+              permission:
+                input.operation === "generateStructured"
+                  ? structuredReviewPermissions
+                  : denyAllPermissions,
             }),
           catch: (cause) =>
             new OpenCodeTextGenerationSessionRequestError({

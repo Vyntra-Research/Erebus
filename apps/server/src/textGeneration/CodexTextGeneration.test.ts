@@ -674,9 +674,12 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGeneration", (it) => {
     ),
   );
 
-  it("auto-reviews tools only for isolated structured generation", () => {
+  it("keeps structured generation read-only while enabling live web source verification", () => {
     expect(codexTextGenerationExecutionPolicyArgs("generateStructured")).toEqual([
-      "--approve-for-me",
+      "-s",
+      "read-only",
+      "--config",
+      'web_search="live"',
     ]);
     expect(codexTextGenerationExecutionPolicyArgs("generateCommitMessage")).toEqual([
       "-s",
