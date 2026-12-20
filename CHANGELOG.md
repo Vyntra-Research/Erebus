@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.2 - 2026-12-20
+
+### Fixed
+
+- Restored automatic approval review for Codex structured Judge reviews while keeping live web source verification enabled. Codex 0.174+ runs `codex exec` non-interactively; without automatic review, tool approvals under a human reviewer fail with `CreateProcess: approval request failed` and the Judge returns `reviewBlocked` before it can read the submitted artifacts or verify external sources.
+
 ## 2.1.1 - 2026-12-19
 
 ### Changed
