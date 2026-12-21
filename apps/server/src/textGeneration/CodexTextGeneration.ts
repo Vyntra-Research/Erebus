@@ -50,8 +50,11 @@ type CodexJsonOperation =
 export const codexTextGenerationExecutionPolicyArgs = (
   operation: CodexJsonOperation,
 ): ReadonlyArray<string> =>
+  // Structured Judge reviews need tools, but `codex exec` is non-interactive.
+  // Automatic approval review prevents Codex 0.174+ from rejecting tool approvals
+  // under a human reviewer; the Judge prompt still limits it to read-only work.
   operation === "generateStructured"
-    ? ["-s", "read-only", "--config", 'web_search="live"']
+    ? ["--approve-for-me", "--config", 'web_search="live"']
     : ["-s", "read-only"];
 
 /**
