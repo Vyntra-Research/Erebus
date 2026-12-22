@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.0.0-beta.1 - 2026-12-22
+
+### Added
+
+- **Operations Pipeline**: define durable operation presets with an overall objective, heuristics, strategy, allowed resources, and an ordered map of stages with descriptive goals, instructions, exit criteria, and pre-start gates.
+- The new **Operations** dashboard is a node canvas: a preset library, draggable ordered stage cards with live run-state rings, pan/zoom controls, minimap, and a tabbed inspector for operation doctrine, resources, stage contracts, and run progress with pause, resume, retry, abort, and thread links. Operations is reachable directly from the sidebar and command palette.
+- Activate an operation in a thread with `/op <preset> [brief]` (the slash menu lists presets). The coordinator receives the operation contract and current stage on every turn through the persistent developer instructions.
+- Coordinators end running turns with explicit `operations.deliver` or `operations.report_status` (blocked or failed) tool calls. A turn without an explicit status gets one correction turn and then pauses with `delivery_missing`; stages advance only after the turn settles normally.
+- Stopping the thread, a provider crash, or a server restart pauses the active operation; resume is explicit. Gates pause before crossing into a stage and can be toggled on pending stages while an operation runs.
+- The chat composer shows a live operation bar with pause, resume, continue, retry, abort, and panel controls. The Operation right-panel surface shows the pipeline map, deliveries and evidence, pending-stage editing, gate toggles, and operator notes. Run milestones appear in the thread timeline.
+- Resource policy applies the operation's runtime mode to the thread while active and rejects co-agent, swarm, and research tool calls outside the allowed surfaces. Other Erebus surfaces are restricted by the coordinator contract instructions.
+
+### Changed
+
+- Provider tool catalog version bumped so new Codex sessions receive the operations namespace and older resumed Codex sessions use the MCP fallback for the same tools. OpenCode and Claude receive the tools through the existing Erebus control MCP server.
+
 ## 2.1.3 - 2026-12-21
 
 ### Fixed
@@ -94,7 +110,7 @@
 
 ### Added
 
-- Claude can run the independent Judge. Settings → Research lists Claude models with their reasoning effort, and structured reviews read only the finding and PoC with Read, Grep, and Glob, without MCP servers.
+- Claude can run the independent Judge. Settings ÔåÆ Research lists Claude models with their reasoning effort, and structured reviews read only the finding and PoC with Read, Grep, and Glob, without MCP servers.
 - Claude sessions use the managed Argos knowledge graph. Erebus installs the Argos Claude plugin and registers the same stdio MCP server used by Codex and OpenCode; read-only swarm explorers are limited to the Argos read tools.
 
 ### Fixed
@@ -463,7 +479,7 @@
 
 ### Added
 
-- Add per-model provider input limits under Provider settings → Models. Each model can override the default 120,000-character turn limit, with a 2,000,000-character hard ceiling; values are stored in server settings and shared with every connected client.
+- Add per-model provider input limits under Provider settings ÔåÆ Models. Each model can override the default 120,000-character turn limit, with a 2,000,000-character hard ceiling; values are stored in server settings and shared with every connected client.
 - Imported thread context now uses the target model's configured limit, so larger-context models can receive more history before truncation.
 
 ### Changed
