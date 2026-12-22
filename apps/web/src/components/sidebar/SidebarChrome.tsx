@@ -3,10 +3,9 @@ import {
   ChartNoAxesColumnIcon,
   GitPullRequestIcon,
   SettingsIcon,
-  WorkflowIcon,
 } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
-import { Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 
 import { cn } from "../../lib/utils";
@@ -108,12 +107,6 @@ export const SidebarAccountMenu = memo(function SidebarAccountMenu() {
     }
     void navigate({ to: "/usage" });
   }, [isMobile, navigate, setOpenMobile]);
-  const handleOperationsClick = useCallback(() => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void navigate({ to: "/operations" });
-  }, [isMobile, navigate, setOpenMobile]);
 
   return (
     <SidebarMenu>
@@ -192,13 +185,6 @@ export const SidebarAccountMenu = memo(function SidebarAccountMenu() {
                 ) : null}
               </div>
               <div className="border-t border-border pt-2">
-                <button
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
-                  onClick={handleOperationsClick}
-                  type="button"
-                >
-                  <WorkflowIcon className="size-4" /> Operations
-                </button>
                 {hasUsage ? (
                   <button
                     className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
@@ -221,33 +207,6 @@ export const SidebarAccountMenu = memo(function SidebarAccountMenu() {
             </div>
           </PopoverPopup>
         </Popover>
-      </SidebarMenuItem>
-    </SidebarMenu>
-  );
-});
-
-const SidebarOperationsLink = memo(function SidebarOperationsLink() {
-  const navigate = useNavigate();
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const { isMobile, setOpenMobile } = useSidebar();
-  const openOperations = useCallback(() => {
-    if (isMobile) {
-      setOpenMobile(false);
-    }
-    void navigate({ to: "/operations" });
-  }, [isMobile, navigate, setOpenMobile]);
-
-  return (
-    <SidebarMenu>
-      <SidebarMenuItem>
-        <SidebarMenuButton
-          isActive={pathname === "/operations"}
-          onClick={openOperations}
-          type="button"
-        >
-          <WorkflowIcon className="size-4" />
-          <span>Operations</span>
-        </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>
   );
@@ -294,7 +253,6 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       <SidebarProviderUpdatePill />
       <SidebarUpdateArchitectureWarning />
       <SidebarAccountMenu />
-      <SidebarOperationsLink />
       <SidebarFooterActions />
     </SidebarFooter>
   );

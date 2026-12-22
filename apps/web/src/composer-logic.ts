@@ -268,24 +268,6 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
   };
 }
 
-export interface OperationComposerCommand {
-  readonly presetRef: string;
-  readonly brief: string;
-}
-
-/**
- * `/op <preset> [brief...]` activates an Operations Pipeline in the current
- * thread. Handled by ChatView before the text reaches the provider.
- */
-export function parseOperationComposerCommand(text: string): OperationComposerCommand | null {
-  const match = /^\/op(?:\s+(\S+))?(?:\s+([\s\S]*))?$/i.exec(text.trim());
-  if (!match) return null;
-  return {
-    presetRef: match[1] ?? "",
-    brief: (match[2] ?? "").trim(),
-  };
-}
-
 export function parseStandaloneComposerSlashCommand(
   text: string,
 ): Exclude<ComposerSlashCommand, "model"> | null {

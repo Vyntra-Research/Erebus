@@ -11,7 +11,6 @@ import {
   TerminalSquare,
   Volume2,
   VolumeOff,
-  WorkflowIcon,
 } from "lucide-react";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
@@ -528,8 +527,6 @@ function surfaceTitle(
       return "Agents";
     case "web-security":
       return "Web";
-    case "operation":
-      return "Operation";
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return "Browser";
@@ -617,8 +614,6 @@ function SurfaceIcon({
       return <Bot className="size-3 shrink-0" />;
     case "web-security":
       return <Shield className="size-3 shrink-0" />;
-    case "operation":
-      return <WorkflowIcon className="size-3 shrink-0" />;
   }
 }
 

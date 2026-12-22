@@ -45,7 +45,6 @@ import { removeLegacyManagedProteusRuntime } from "../../legacyResearchRuntimeCl
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { resolveAgentPersonaDeveloperInstructions } from "../AgentPersona.ts";
 import { CoagentToolController } from "../../coagents/Services/CoagentToolController.ts";
-import { OperationsToolController } from "../../operations/Services/OperationsToolController.ts";
 import { ResearchToolController } from "../../research/Services/ResearchToolController.ts";
 import { materializeErebusResearchSkills } from "../../research/researchSkills.ts";
 import { ProviderDriverError } from "../Errors.ts";
@@ -150,9 +149,6 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
       const modelManifest = yield* ModelManifest.ModelManifest;
       const researchToolController = yield* ResearchToolController;
       const coagentToolController = yield* CoagentToolController;
-      const operationsToolController = Option.getOrUndefined(
-        yield* Effect.serviceOption(OperationsToolController),
-      );
       const processEnv = mergeProviderInstanceEnvironment(environment);
       const defaultInstanceId = defaultInstanceIdForDriver(DRIVER_KIND);
       const accountConfig = withAutomaticCodexAccountOverlay(config, {
@@ -291,7 +287,6 @@ export const CodexDriver: ProviderDriver<CodexSettings, CodexDriverEnv> = {
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
         ...(researchToolController ? { researchToolController } : {}),
         ...(coagentToolController ? { coagentToolController } : {}),
-        ...(operationsToolController ? { operationsToolController } : {}),
         getAgentPersonaDeveloperInstructions: () =>
           serverSettings.getSettings.pipe(
             Effect.map((settings) =>

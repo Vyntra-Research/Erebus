@@ -882,7 +882,7 @@ function isAgentInternalActivity(activity: OrchestrationThreadActivity): boolean
   // (delivered, collected, crashed), not the explorers' internal work. The
   // Agents panel owns per-agent detail; the thread keeps the signal where the
   // coordinator saw it, even though the payload carries the explorer's id.
-  if (activity.kind.startsWith("swarm.") || activity.kind.startsWith("operations.")) {
+  if (activity.kind.startsWith("swarm.")) {
     return false;
   }
   const payload =

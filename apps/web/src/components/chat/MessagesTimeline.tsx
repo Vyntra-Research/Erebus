@@ -62,7 +62,6 @@ import {
   SearchIcon,
   SquarePenIcon,
   TerminalIcon,
-  WorkflowIcon,
   WrenchIcon,
   XIcon,
   ZapIcon,
@@ -1095,67 +1094,6 @@ function SwarmSignalTimelineRow({ message }: { message: TimelineMessage }) {
   );
 }
 
-interface OperationPromptMessage {
-  readonly kind: "stage" | "status-required";
-  readonly stage: string | null;
-  readonly mode: string | null;
-  readonly runId: string | null;
-}
-
-function parseOperationPromptMessage(text: string): OperationPromptMessage | null {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith("<erebus_operation_")) return null;
-  const opening = /^<(erebus_operation_[a-z_]+)\b([^>]*)>/.exec(trimmed)?.[0];
-  if (!opening) return null;
-  const attr = (name: string): string | null => {
-    const match = new RegExp(`\\b${name}=("(?:\\\\.|[^"\\\\])*")`).exec(opening);
-    if (!match?.[1]) return null;
-    try {
-      return JSON.parse(match[1]) as string;
-    } catch {
-      return match[1].slice(1, -1);
-    }
-  };
-  if (trimmed.startsWith("<erebus_operation_stage")) {
-    return { kind: "stage", stage: attr("stage"), mode: attr("mode"), runId: attr("run_id") };
-  }
-  if (trimmed.startsWith("<erebus_operation_status_required")) {
-    return { kind: "status-required", stage: null, mode: null, runId: attr("run_id") };
-  }
-  return null;
-}
-
-function OperationPromptTimelineRow({ message }: { message: TimelineMessage }) {
-  const prompt = parseOperationPromptMessage(message.text);
-  if (!prompt) return null;
-  const heading =
-    prompt.kind === "status-required"
-      ? "Status required — coordinator turn ended without an explicit operation status"
-      : prompt.mode === "resume"
-        ? `Operation resumed${prompt.stage ? ` · stage ${prompt.stage}` : ""}`
-        : prompt.mode === "retry"
-          ? `Operation stage retried${prompt.stage ? ` · stage ${prompt.stage}` : ""}`
-          : prompt.mode === "blocked"
-            ? `Operation resumed after block${prompt.stage ? ` · stage ${prompt.stage}` : ""}`
-            : `Operation stage started${prompt.stage ? ` · stage ${prompt.stage}` : ""}`;
-  return (
-    <section className="-mx-1 space-y-0.5 px-1 py-0.5" aria-label="Operation stage prompt">
-      <p className="px-0.5 pb-0.5 font-medium text-secondary-label text-[11px]">Operations</p>
-      <div className="max-w-full rounded-md border border-border/60 bg-muted/20 px-2.5 py-2 text-sm">
-        <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <WorkflowIcon className="size-3.5" aria-hidden="true" />
-          <span className="font-medium text-foreground/85">{heading}</span>
-          {prompt.runId ? (
-            <span className="ml-auto truncate font-mono text-[10px] text-muted-foreground/70">
-              {prompt.runId}
-            </span>
-          ) : null}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" }> }) {
   const ctx = use(TimelineRowCtx);
   const [editing, setEditing] = useState(false);
@@ -1166,9 +1104,6 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
   }
   if (parseSwarmSignalMessage(row.message.text)) {
     return <SwarmSignalTimelineRow message={row.message} />;
-  }
-  if (parseOperationPromptMessage(row.message.text)) {
-    return <OperationPromptTimelineRow message={row.message} />;
   }
   const userImages = row.message.attachments ?? [];
   const displayedUserMessage = deriveDisplayedUserMessageState(row.message.text);
@@ -1614,9 +1549,6 @@ const WorkGroupSection = memo(function WorkGroupSection({
   const onlySwarmEntries = nonEmptyEntries.every(
     (entry) => entry.sourceActivityKind?.startsWith("swarm.") === true,
   );
-  const onlyOperationEntries = nonEmptyEntries.every(
-    (entry) => entry.sourceActivityKind?.startsWith("operations.") === true,
-  );
   const supervisionSource = nonEmptyEntries.find(
     workLogEntryIsResearchSupervision,
   )?.sourceActivityKind;
@@ -1631,9 +1563,7 @@ const WorkGroupSection = memo(function WorkGroupSection({
             : `${nonEmptyEntries.length} tool calls`
           : onlySwarmEntries
             ? "Swarm"
-            : onlyOperationEntries
-              ? "Operations"
-              : "Work Log";
+            : "Work Log";
   const GroupContainer = isExpandedToolGroupEntry ? "div" : "section";
 
   if (nonEmptyEntries.length === 0) return null;
@@ -2712,10 +2642,7 @@ const toolCallExpandedBodyClassName =
   "max-h-64 cursor-text overflow-auto whitespace-pre-wrap break-words font-mono text-secondary-label text-[length:var(--font-size-code,0.6875rem)] leading-relaxed select-text";
 
 function workEntryIconName(workEntry: TimelineWorkEntry): WorkEntryIconName {
-  if (
-    workEntry.sourceActivityKind?.startsWith("swarm.") ||
-    workEntry.sourceActivityKind?.startsWith("operations.")
-  ) {
+  if (workEntry.sourceActivityKind?.startsWith("swarm.")) {
     return "network";
   }
   if (workEntry.sourceActivityKind === "assistant.reasoning") {

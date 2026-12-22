@@ -264,7 +264,6 @@ import {
   type ProviderInstanceEntry,
 } from "../../providerInstances";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
-import type { PipelinePreset } from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import type { SessionPhase, Thread } from "../../types";
 import type { PendingUserInputDraftAnswer } from "../../pendingUserInput";
@@ -565,7 +564,6 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
-  operationPresets?: ReadonlyArray<PipelinePreset>;
   attachmentUploadsCapabilityKnown: boolean;
   supportsAttachmentUploads: boolean;
   routeKind: "server" | "draft";
@@ -1208,17 +1206,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           skill.description ??
           (skill.scope ? `${skill.scope} skill` : ""),
       }));
-      const operationPresetItems = (props.operationPresets ?? []).map((preset) => ({
-        id: `operation:${preset.id}`,
-        type: "operation-preset" as const,
-        presetId: preset.id,
-        slug: preset.slug,
-        label: `/op ${preset.slug}`,
-        description: `${preset.name}: ${preset.description || preset.objective}`.slice(0, 160),
-      }));
       const slashCommandItems = [
         ...builtInSlashCommandItems,
-        ...operationPresetItems,
         ...providerSlashCommandItems,
         ...skillItems,
       ];
@@ -1243,7 +1232,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   }, [
     composerTrigger,
     planModeUiEnabled,
-    props.operationPresets,
     selectedProvider,
     selectedProviderStatus,
     settings.showSkillsInSlashMenu,
@@ -1860,16 +1848,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         void handleInteractionModeChange(item.command === "plan" ? "plan" : "default");
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
-          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
-        });
-        if (applied) {
-          setComposerHighlightedItemId(null);
-        }
-        return;
-      }
-      if (item.type === "operation-preset") {
-        const replacement = `/op ${item.slug} `;
-        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, replacement, {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
         });
         if (applied) {

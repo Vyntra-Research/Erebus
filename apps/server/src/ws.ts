@@ -131,7 +131,6 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as ThreadSync from "./threadSync/ThreadSyncService.ts";
-import * as OperationsService from "./operations/Services/OperationsService.ts";
 import * as WebRuntimeClient from "./webRuntime/WebRuntimeClient.ts";
 import { exportObsidianVault } from "./webRuntime/ObsidianExport.ts";
 import * as MicroVmRuntime from "./microVm/MicroVmRuntime.ts";
@@ -558,7 +557,6 @@ const makeWsRpcLayer = (
       const usage = yield* UsageService.UsageService;
       const threadSync = yield* ThreadSync.ThreadSyncService;
       const argosCollaboration = yield* ArgosCollaboration.ArgosCollaborationService;
-      const operations = yield* OperationsService.OperationsService;
       const webRuntime = Option.getOrElse(
         yield* Effect.serviceOption(WebRuntimeClient.WebRuntimeClient),
         () =>
@@ -3274,50 +3272,6 @@ const makeWsRpcLayer = (
             ),
             { "rpc.aggregate": "thread-sync" },
           ),
-        [WS_METHODS.operationsCreatePreset]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsCreatePreset, operations.createPreset(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsUpdatePreset]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsUpdatePreset, operations.updatePreset(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsDeletePreset]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsDeletePreset, operations.deletePreset(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsDuplicatePreset]: (input) =>
-          observeRpcEffect(
-            WS_METHODS.operationsDuplicatePreset,
-            operations.duplicatePreset(input),
-            {
-              "rpc.aggregate": "operations",
-            },
-          ),
-        [WS_METHODS.operationsStartRun]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsStartRun, operations.startRun(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsPauseRun]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsPauseRun, operations.pauseRun(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsResumeRun]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsResumeRun, operations.resumeRun(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsAbortRun]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsAbortRun, operations.abortRun(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsUpdateRun]: (input) =>
-          observeRpcEffect(WS_METHODS.operationsUpdateRun, operations.updateRun(input), {
-            "rpc.aggregate": "operations",
-          }),
-        [WS_METHODS.operationsSubscribe]: (_input) =>
-          observeRpcStream(WS_METHODS.operationsSubscribe, operations.stream(), {
-            "rpc.aggregate": "operations",
-          }),
       });
     }),
   );
