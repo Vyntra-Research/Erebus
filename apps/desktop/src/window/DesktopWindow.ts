@@ -722,15 +722,34 @@ export const make = Effect.gen(function* () {
     window.on("move", scheduleBoundsPersist);
     window.on("maximize", scheduleBoundsPersist);
     window.on("unmaximize", scheduleBoundsPersist);
+    let pendingTrayHide: NodeJS.Immediate | undefined;
+    const clearPendingTrayHide = () => {
+      if (pendingTrayHide !== undefined) {
+        clearImmediate(pendingTrayHide);
+        pendingTrayHide = undefined;
+      }
+    };
     window.on("close", (event) => {
       if (!closeToTrayEnabled) {
+        clearPendingTrayHide();
         runFork(flushBoundsPersist);
         return;
       }
       event.preventDefault();
-      window.hide();
-      runFork(flushBoundsPersist);
-      runFork(logWindowInfo("main window hidden to tray"));
+      if (pendingTrayHide !== undefined) return;
+      // Finish the native close dispatch before changing window visibility.
+      // Windows can otherwise re-enter activation/compositor work while closing.
+      pendingTrayHide = setImmediate(() => {
+        pendingTrayHide = undefined;
+        if (!closeToTrayEnabled || window.isDestroyed()) return;
+        runFork(
+          Effect.gen(function* () {
+            window.hide();
+            yield* logWindowInfo("main window hidden to tray");
+            yield* flushBoundsPersist;
+          }).pipe(Effect.withSpan("desktop.window.hideToTray")),
+        );
+      });
     });
 
     if (environment.platform === "darwin") {
@@ -949,6 +968,7 @@ export const make = Effect.gen(function* () {
     }
 
     window.on("closed", () => {
+      clearPendingTrayHide();
       clearDevelopmentLoadRetry();
       clearRendererUnresponsiveRecovery();
       clearBoundsPersist();
