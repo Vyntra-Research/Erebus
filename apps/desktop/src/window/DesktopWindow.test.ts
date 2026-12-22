@@ -992,7 +992,7 @@ describe("DesktopWindow", () => {
     }),
   );
 
-  it.effect("hides the main window on close only while close-to-tray is enabled", () =>
+  it.effect("finishes close dispatch before hiding to tray and keeps normal quit available", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
       const createCount = yield* Ref.make(0);
@@ -1011,13 +1011,26 @@ describe("DesktopWindow", () => {
 
         const close = fakeWindow.windowListeners.get("close");
         if (!close) return yield* Effect.die("window close listener was not registered");
+        const hidden = Promise.withResolvers<void>();
+        let dispatchingClose = true;
+        let hiddenDuringClose = false;
+        fakeWindow.hide.mockImplementation(() => {
+          hiddenDuringClose = dispatchingClose;
+          hidden.resolve();
+        });
         let prevented = false;
-        close({
+        const closeEvent = {
           preventDefault: () => {
             prevented = true;
           },
-        });
+        };
+        close(closeEvent);
+        close(closeEvent);
         assert.isTrue(prevented);
+        assert.equal(fakeWindow.hide.mock.calls.length, 0);
+        dispatchingClose = false;
+        yield* Effect.promise(() => hidden.promise);
+        assert.isFalse(hiddenDuringClose);
         assert.equal(fakeWindow.hide.mock.calls.length, 1);
 
         yield* desktopWindow.prepareForQuit!;
@@ -1032,6 +1045,41 @@ describe("DesktopWindow", () => {
       }).pipe(Effect.provide(layer));
     }),
   );
+
+  for (const interruption of ["quit", "disable", "destroy"] as const) {
+    it.effect(`does not hide a window after ${interruption} overtakes a queued tray close`, () =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = makeTestLayer({
+          window: fakeWindow.window,
+          createCount,
+          mainWindow,
+          trayIconPath: "/repo/resources/erebus.png",
+        });
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          yield* desktopWindow.setCloseToTrayEnabled!(true);
+          const close = fakeWindow.windowListeners.get("close");
+          if (!close) return yield* Effect.die("window close listener was not registered");
+          close({ preventDefault: vi.fn() });
+          if (interruption === "quit") {
+            yield* desktopWindow.prepareForQuit!;
+          } else if (interruption === "disable") {
+            yield* desktopWindow.setCloseToTrayEnabled!(false);
+          } else {
+            fakeWindow.isDestroyed.mockReturnValue(true);
+            fakeWindow.windowListeners.get("closed")?.();
+          }
+          // Drain the native callback queue, including any queued hide.
+          yield* Effect.promise(() => new Promise<void>((resolve) => setImmediate(resolve)));
+          assert.equal(fakeWindow.hide.mock.calls.length, 0);
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+  }
 
   it.effect("persists the current main window bounds before the window closes", () =>
     Effect.gen(function* () {

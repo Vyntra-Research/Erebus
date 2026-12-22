@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.3 - 2026-12-21
+
+### Fixed
+
+- Closing to the tray now finishes the native close event before hiding the window, keeping hide and activation work out of the native close dispatch. Repeated close requests share one pending hide, and quitting, disabling close-to-tray, or destroying the window prevents a queued hide from running afterward.
+
 ## 2.1.2 - 2026-12-20
 
 ### Fixed
