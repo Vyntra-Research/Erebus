@@ -28,7 +28,6 @@ import { ResearchToolControllerLive } from "../research/Layers/ResearchToolContr
 import { FindingReviewStoreLive } from "../research/Layers/FindingReviewStore.ts";
 import { FindingReviewStore } from "../research/Services/FindingReviewStore.ts";
 import { CoagentRegistryLive } from "../coagents/Layers/CoagentRegistry.ts";
-import { OperationsToolController } from "../operations/Services/OperationsToolController.ts";
 import { SqlitePersistenceMemory } from "../persistence/Layers/Sqlite.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
@@ -191,16 +190,6 @@ it.effect("isolates browser and research catalogs and routes authorized Judge ha
           }),
         ),
         Layer.provide(Layer.succeed(ResearchToolController, controller)),
-        Layer.provide(
-          Layer.succeed(OperationsToolController, {
-            handle: () =>
-              Effect.succeed({
-                success: false,
-                contentItems: [{ type: "inputText" as const, text: "unavailable" }],
-              }),
-            instructions: () => Effect.succeed(""),
-          }),
-        ),
         Layer.provide(PreviewAutomationBroker.layer.pipe(Layer.provide(NodeServices.layer))),
         Layer.provide(ServerConfig.layerTest(root, root)),
       );

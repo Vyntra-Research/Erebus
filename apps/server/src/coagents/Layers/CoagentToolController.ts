@@ -25,7 +25,6 @@ import { ServerSettingsService } from "../../serverSettings.ts";
 import { isErebusThreadsToolCall } from "../coagentTools.ts";
 import { isErebusSwarmToolCall } from "../../swarm/swarmTools.ts";
 import { SwarmToolController } from "../../swarm/Services/SwarmToolController.ts";
-import { OperationsPolicyGate } from "../../operations/Services/OperationsPolicyGate.ts";
 import { CoagentRegistry, type CoagentThreadLink } from "../Services/CoagentRegistry.ts";
 import {
   CoagentToolController,
@@ -220,7 +219,6 @@ const make = Effect.gen(function* () {
   const providerRegistry = yield* Effect.serviceOption(ProviderRegistry);
   const serverSettings = yield* Effect.serviceOption(ServerSettingsService);
   const swarmToolController = yield* Effect.serviceOption(SwarmToolController);
-  const operationsPolicyGate = yield* Effect.serviceOption(OperationsPolicyGate);
 
   const currentMaxCoagents = Effect.gen(function* () {
     const settings = Option.isSome(serverSettings)
@@ -465,14 +463,6 @@ const make = Effect.gen(function* () {
         }
         const childLinkOption = yield* callerLink(context);
         const childLink = Option.getOrUndefined(childLinkOption);
-
-        if (Option.isSome(operationsPolicyGate)) {
-          const surface = isErebusSwarmToolCall(params) ? "swarm" : "coagents";
-          const denial = yield* operationsPolicyGate.value.check(context.threadId, surface);
-          if (denial) {
-            return failure(denial);
-          }
-        }
 
         if (isErebusSwarmToolCall(params)) {
           if (childLink) {

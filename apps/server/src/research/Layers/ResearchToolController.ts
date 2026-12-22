@@ -14,7 +14,6 @@ import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import { CoagentRegistry } from "../../coagents/Services/CoagentRegistry.ts";
-import { OperationsPolicyGate } from "../../operations/Services/OperationsPolicyGate.ts";
 import { FindingReviewStore } from "../Services/FindingReviewStore.ts";
 import { ResearchToolController } from "../Services/ResearchToolController.ts";
 import { calculateCvss } from "../researchCvss.ts";
@@ -99,7 +98,6 @@ const isContained = (path: Path.Path, root: string, candidate: string): boolean 
 const makeResearchToolController = Effect.gen(function* () {
   const reviews = yield* FindingReviewStore;
   const coagents = yield* CoagentRegistry;
-  const operationsPolicyGate = yield* Effect.serviceOption(OperationsPolicyGate);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
@@ -167,12 +165,6 @@ const makeResearchToolController = Effect.gen(function* () {
         }
         if (!isErebusResearchToolCall(params)) {
           return failure("Unknown Erebus research tool.", [params.tool]);
-        }
-        if (Option.isSome(operationsPolicyGate)) {
-          const denial = yield* operationsPolicyGate.value.check(context.threadId, "research");
-          if (denial) {
-            return failure(denial);
-          }
         }
 
         const coagentLink = yield* coagents

@@ -47,7 +47,6 @@ import {
   SettingsIcon,
   SquarePenIcon,
   TextSearchIcon,
-  WorkflowIcon,
 } from "lucide-react";
 import {
   useCallback,
@@ -1682,17 +1681,6 @@ function OpenCommandPaletteDialog(props: {
         themeHalves,
         initialAppearance: resolvedTheme,
       });
-    },
-  });
-
-  actionItems.push({
-    kind: "action",
-    value: "action:operations",
-    searchTerms: ["operations", "pipeline", "presets", "orchestration"],
-    title: "Open operations",
-    icon: <WorkflowIcon className={ITEM_ICON_CLASS} />,
-    run: async () => {
-      await navigate({ to: "/operations" });
     },
   });
 

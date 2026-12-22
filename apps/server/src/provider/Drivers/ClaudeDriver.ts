@@ -29,7 +29,6 @@ import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { ServerConfig } from "../../config.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { CoagentToolController } from "../../coagents/Services/CoagentToolController.ts";
-import { OperationsToolController } from "../../operations/Services/OperationsToolController.ts";
 import { installManagedArgosForClaude, managedArgosClaudeMcpServer } from "../../argosRuntime.ts";
 import { MANAGED_ARGOS_MCP_SERVER_NAME } from "../../argosToolPolicy.ts";
 import { materializeManagedErebusClaudePlugin } from "../../research/researchSkills.ts";
@@ -146,9 +145,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
       const coagentToolController = Option.getOrUndefined(
         yield* Effect.serviceOption(CoagentToolController),
       );
-      const operationsToolController = Option.getOrUndefined(
-        yield* Effect.serviceOption(OperationsToolController),
-      );
       const processEnv = mergeProviderInstanceEnvironment(environment);
       const fallbackContinuationIdentity = defaultProviderContinuationIdentity({
         driverKind: DRIVER_KIND,
@@ -215,7 +211,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv> = {
           : {}),
         ...(researchToolController ? { researchToolController } : {}),
         ...(coagentToolController ? { coagentToolController } : {}),
-        ...(operationsToolController ? { operationsToolController } : {}),
         getAgentPersonaDeveloperInstructions: () =>
           serverSettings.getSettings.pipe(
             Effect.map((settings) =>

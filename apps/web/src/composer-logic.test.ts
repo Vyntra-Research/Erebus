@@ -7,7 +7,6 @@ import {
   detectComposerTrigger,
   expandCollapsedComposerCursor,
   isCollapsedCursorAdjacentToInlineToken,
-  parseOperationComposerCommand,
   parseStandaloneComposerSlashCommand,
   replaceTextRange,
 } from "./composer-logic";
@@ -400,24 +399,6 @@ describe("isCollapsedCursorAdjacentToInlineToken", () => {
 
     expect(isCollapsedCursorAdjacentToInlineToken(text, tokenEnd, "left")).toBe(true);
     expect(isCollapsedCursorAdjacentToInlineToken(text, tokenStart, "right")).toBe(true);
-  });
-});
-
-describe("parseOperationComposerCommand", () => {
-  it("parses a bare /op through the slash menu", () => {
-    expect(parseOperationComposerCommand(" /op ")).toEqual({ presetRef: "", brief: "" });
-  });
-
-  it("parses a preset slug and optional brief", () => {
-    expect(parseOperationComposerCommand("/op web-recon scope=example.com only")).toEqual({
-      presetRef: "web-recon",
-      brief: "scope=example.com only",
-    });
-  });
-
-  it("ignores ordinary slash commands", () => {
-    expect(parseOperationComposerCommand("/open the file")).toBeNull();
-    expect(parseOperationComposerCommand("/plan")).toBeNull();
   });
 });
 

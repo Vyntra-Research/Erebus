@@ -43,14 +43,6 @@ export type ComposerCommandItem =
     }
   | {
       id: string;
-      type: "operation-preset";
-      presetId: string;
-      slug: string;
-      label: string;
-      description: string;
-    }
-  | {
-      id: string;
       type: "provider-slash-command";
       provider: ProviderDriverKind;
       command: ServerProviderSlashCommand;

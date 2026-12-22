@@ -23,7 +23,6 @@ export const RIGHT_PANEL_KINDS = [
   "pull-request",
   "agents",
   "web-security",
-  "operation",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -65,8 +64,7 @@ export type RightPanelSurface =
       number: number;
     }
   | { id: "agents"; kind: "agents" }
-  | { id: "web-security"; kind: "web-security" }
-  | { id: "operation"; kind: "operation" };
+  | { id: "web-security"; kind: "web-security" };
 
 const RIGHT_PANEL_STORAGE_KEY = "t3code:right-panel-state:v2";
 // v9 removed the "plan" surface kind (plans render inline in the transcript).
@@ -143,8 +141,6 @@ const singletonSurface = (
       return { id: "agents", kind };
     case "web-security":
       return { id: "web-security", kind };
-    case "operation":
-      return { id: "operation", kind };
   }
 };
 
