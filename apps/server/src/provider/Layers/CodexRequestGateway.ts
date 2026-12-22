@@ -56,6 +56,10 @@ export function codexRequestGatewayAppServerArgs(endpoint: string): ReadonlyArra
     `${provider}.requires_openai_auth=false`,
     "-c",
     `${provider}.supports_websockets=false`,
+    // Codex only forwards explicit `cyberAccessProgram` values for providers that
+    // declare this capability; custom provider ids do not inherit it from `openai`.
+    "-c",
+    `${provider}.capabilities.cyber_access_programs=true`,
   ];
 }
 

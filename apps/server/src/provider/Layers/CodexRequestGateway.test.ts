@@ -54,6 +54,7 @@ describe("CodexRequestGateway", () => {
       `model_providers.erebus_router.env_key="${CODEX_REQUEST_GATEWAY_TOKEN_ENV}"`,
     );
     expect(args).toContain("model_providers.erebus_router.supports_websockets=false");
+    expect(args).toContain("model_providers.erebus_router.capabilities.cyber_access_programs=true");
   });
 
   it("reads the account id from the token when the explicit field is absent", () => {
