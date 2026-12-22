@@ -11,6 +11,8 @@ import { McpProtocol, McpSchema, McpServer } from "effect/unstable/ai";
 import packageJson from "../../package.json" with { type: "json" };
 import { CoagentToolController } from "../coagents/Services/CoagentToolController.ts";
 import { EREBUS_THREADS_DYNAMIC_TOOL } from "../coagents/coagentTools.ts";
+import { OperationsToolController } from "../operations/Services/OperationsToolController.ts";
+import { EREBUS_OPERATIONS_DYNAMIC_TOOL } from "../operations/operationsTools.ts";
 import { EREBUS_SWARM_DYNAMIC_TOOL } from "../swarm/swarmTools.ts";
 import { ServerConfig } from "../config.ts";
 import { ProjectionSnapshotQuery } from "../orchestration/Services/ProjectionSnapshotQuery.ts";
@@ -31,6 +33,7 @@ const registerResearchFallbackTools = Effect.fn("ResearchFallbackMcpHttpServer.r
     const projectionQuery = yield* ProjectionSnapshotQuery;
     const researchToolController = yield* ResearchToolController;
     const coagentToolController = yield* CoagentToolController;
+    const operationsToolController = yield* OperationsToolController;
     const serverConfig = yield* ServerConfig;
     const path = yield* Path.Path;
 
@@ -218,6 +221,74 @@ const registerResearchFallbackTools = Effect.fn("ResearchFallbackMcpHttpServer.r
       EREBUS_THREADS_DYNAMIC_TOOL.tools,
     );
     yield* registerControlTools(EREBUS_SWARM_DYNAMIC_TOOL.name, EREBUS_SWARM_DYNAMIC_TOOL.tools);
+    yield* Effect.forEach(EREBUS_OPERATIONS_DYNAMIC_TOOL.tools, (tool) => {
+      const fallbackToolName = `${EREBUS_OPERATIONS_DYNAMIC_TOOL.name}_${tool.name}`;
+      return server.addTool({
+        tool: new McpSchema.Tool({
+          name: fallbackToolName,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+        }),
+        annotations: Context.empty(),
+        handle: (payload) =>
+          Effect.withFiber((fiber) => {
+            const invocation = Context.getUnsafe(fiber.context, McpInvocationContext);
+            if (!invocation.capabilities.has("researchFallback")) {
+              return Effect.succeed(
+                failureResult("This credential is not authorized for Erebus fallback tools."),
+              );
+            }
+            return resolveToolContext(invocation.threadId).pipe(
+              Effect.flatMap((contextOption) => {
+                const threadContext = Option.getOrUndefined(contextOption);
+                if (!threadContext) {
+                  return Effect.succeed(
+                    failureResult(
+                      "The Erebus operation context for this task could not be resolved.",
+                    ),
+                  );
+                }
+                return operationsToolController
+                  .handle(
+                    {
+                      projectId: threadContext.projectId,
+                      threadId: invocation.threadId,
+                      cwd: threadContext.cwd,
+                    },
+                    {
+                      namespace: EREBUS_OPERATIONS_DYNAMIC_TOOL.name,
+                      tool: tool.name,
+                      arguments: payload,
+                      callId: `mcp:${NodeCrypto.randomUUID()}`,
+                      threadId: invocation.threadId,
+                      turnId: "mcp-fallback",
+                    },
+                  )
+                  .pipe(
+                    Effect.map(
+                      (response) =>
+                        new McpSchema.CallToolResult({
+                          isError: !response.success,
+                          content: response.contentItems.map((item) =>
+                            item.type === "inputText"
+                              ? { type: "text" as const, text: item.text }
+                              : { type: "text" as const, text: JSON.stringify(item) },
+                          ),
+                        }),
+                    ),
+                  );
+              }),
+              Effect.catchCause((cause) =>
+                Effect.logError("operations fallback MCP tool failed", {
+                  tool: fallbackToolName,
+                  threadId: invocation.threadId,
+                  cause,
+                }).pipe(Effect.as(failureResult("The Erebus operations fallback call failed."))),
+              ),
+            );
+          }),
+      });
+    });
   },
 );
 

@@ -29,6 +29,7 @@ import {
 import { makeOpenCodeTextGeneration } from "../../textGeneration/OpenCodeTextGeneration.ts";
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import { CoagentToolController } from "../../coagents/Services/CoagentToolController.ts";
+import { OperationsToolController } from "../../operations/Services/OperationsToolController.ts";
 import { ServerConfig } from "../../config.ts";
 import { ResearchToolController } from "../../research/Services/ResearchToolController.ts";
 import {
@@ -137,6 +138,9 @@ export const OpenCodeDriver: ProviderDriver<OpenCodeSettings, OpenCodeDriverEnv>
       const coagentToolController = Option.getOrUndefined(
         yield* Effect.serviceOption(CoagentToolController),
       );
+      const operationsToolController = Option.getOrUndefined(
+        yield* Effect.serviceOption(OperationsToolController),
+      );
       const baseProcessEnv = mergeProviderInstanceEnvironment(environment);
       const managedResearchSkills = enabled
         ? yield* materializeManagedErebusResearchSkills(serverConfig.stateDir).pipe(
@@ -211,6 +215,7 @@ export const OpenCodeDriver: ProviderDriver<OpenCodeSettings, OpenCodeDriverEnv>
         ...(eventLoggers.native ? { nativeEventLogger: eventLoggers.native } : {}),
         ...(researchToolController ? { researchToolController } : {}),
         ...(coagentToolController ? { coagentToolController } : {}),
+        ...(operationsToolController ? { operationsToolController } : {}),
         getAgentPersonaDeveloperInstructions: () =>
           serverSettings.getSettings.pipe(
             Effect.map((settings) =>

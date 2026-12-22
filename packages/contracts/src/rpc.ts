@@ -238,6 +238,20 @@ import {
   ThreadSyncPushResult,
   ThreadSyncStatus,
 } from "./threadSync.ts";
+import {
+  CreatePipelinePresetInput,
+  DeletePipelinePresetInput,
+  DeletePipelinePresetResult,
+  DuplicatePipelinePresetInput,
+  OperationRun,
+  OperationRunInput,
+  OperationsError,
+  OperationsSnapshot,
+  PipelinePreset,
+  StartOperationInput,
+  UpdateOperationRunInput,
+  UpdatePipelinePresetInput,
+} from "./operations.ts";
 import { ServerSettings, ServerSettingsError, ServerSettingsPatch } from "./settings.ts";
 import {
   SourceControlCloneRepositoryInput,
@@ -395,6 +409,18 @@ export const WS_METHODS = {
   threadSyncDisconnect: "threadSync.disconnect",
   threadSyncPull: "threadSync.pull",
   threadSyncPush: "threadSync.push",
+
+  // Operations pipeline methods
+  operationsCreatePreset: "operations.createPreset",
+  operationsUpdatePreset: "operations.updatePreset",
+  operationsDeletePreset: "operations.deletePreset",
+  operationsDuplicatePreset: "operations.duplicatePreset",
+  operationsStartRun: "operations.startRun",
+  operationsPauseRun: "operations.pauseRun",
+  operationsResumeRun: "operations.resumeRun",
+  operationsAbortRun: "operations.abortRun",
+  operationsUpdateRun: "operations.updateRun",
+  operationsSubscribe: "operations.subscribe",
 
   // Cloud environment methods
   cloudGetRelayClientStatus: "cloud.getRelayClientStatus",
@@ -1188,6 +1214,69 @@ export const WsSubscribeThreadSyncStatusRpc = Rpc.make(WS_METHODS.subscribeThrea
   stream: true,
 });
 
+const OperationsRpcError = Schema.Union([OperationsError, EnvironmentAuthorizationError]);
+
+export const WsOperationsCreatePresetRpc = Rpc.make(WS_METHODS.operationsCreatePreset, {
+  payload: CreatePipelinePresetInput,
+  success: PipelinePreset,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsUpdatePresetRpc = Rpc.make(WS_METHODS.operationsUpdatePreset, {
+  payload: UpdatePipelinePresetInput,
+  success: PipelinePreset,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsDeletePresetRpc = Rpc.make(WS_METHODS.operationsDeletePreset, {
+  payload: DeletePipelinePresetInput,
+  success: DeletePipelinePresetResult,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsDuplicatePresetRpc = Rpc.make(WS_METHODS.operationsDuplicatePreset, {
+  payload: DuplicatePipelinePresetInput,
+  success: PipelinePreset,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsStartRunRpc = Rpc.make(WS_METHODS.operationsStartRun, {
+  payload: StartOperationInput,
+  success: OperationRun,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsPauseRunRpc = Rpc.make(WS_METHODS.operationsPauseRun, {
+  payload: OperationRunInput,
+  success: OperationRun,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsResumeRunRpc = Rpc.make(WS_METHODS.operationsResumeRun, {
+  payload: OperationRunInput,
+  success: OperationRun,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsAbortRunRpc = Rpc.make(WS_METHODS.operationsAbortRun, {
+  payload: OperationRunInput,
+  success: OperationRun,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsUpdateRunRpc = Rpc.make(WS_METHODS.operationsUpdateRun, {
+  payload: UpdateOperationRunInput,
+  success: OperationRun,
+  error: OperationsRpcError,
+});
+
+export const WsOperationsSubscribeRpc = Rpc.make(WS_METHODS.operationsSubscribe, {
+  payload: Schema.Struct({}),
+  success: OperationsSnapshot,
+  error: OperationsRpcError,
+  stream: true,
+});
+
 export const WsSubscribeVcsStatusRpc = Rpc.make(WS_METHODS.subscribeVcsStatus, {
   payload: VcsStatusInput,
   success: VcsStatusStreamEvent,
@@ -1615,6 +1704,16 @@ export const WsRpcGroup = RpcGroup.make(
   WsThreadSyncPullRpc,
   WsThreadSyncPushRpc,
   WsSubscribeThreadSyncStatusRpc,
+  WsOperationsCreatePresetRpc,
+  WsOperationsUpdatePresetRpc,
+  WsOperationsDeletePresetRpc,
+  WsOperationsDuplicatePresetRpc,
+  WsOperationsStartRunRpc,
+  WsOperationsPauseRunRpc,
+  WsOperationsResumeRunRpc,
+  WsOperationsAbortRunRpc,
+  WsOperationsUpdateRunRpc,
+  WsOperationsSubscribeRpc,
   WsSubscribeVcsStatusRpc,
   WsVcsPullRpc,
   WsVcsRefreshStatusRpc,

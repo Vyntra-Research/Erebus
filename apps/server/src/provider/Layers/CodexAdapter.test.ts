@@ -41,6 +41,7 @@ import * as CodexErrors from "effect-codex-app-server/errors";
 import type { CoagentToolControllerShape } from "../../coagents/Services/CoagentToolController.ts";
 import { ServerConfig } from "../../config.ts";
 import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
+import type { OperationsToolControllerShape } from "../../operations/Services/OperationsToolController.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
 import { ProviderAdapterValidationError } from "../Errors.ts";
 import type { CodexAdapterShape } from "../Services/CodexAdapter.ts";
@@ -398,6 +399,18 @@ const standaloneResearchController: ResearchToolControllerShape = {
     });
   },
 };
+const standaloneOperationsContexts: Array<Parameters<OperationsToolControllerShape["handle"]>[0]> =
+  [];
+const standaloneOperationsController: OperationsToolControllerShape = {
+  instructions: () => Effect.succeed("Operations instructions are available."),
+  handle: (context) => {
+    standaloneOperationsContexts.push(context);
+    return Effect.succeed({
+      success: true,
+      contentItems: [{ type: "inputText", text: "operations-ok" }],
+    });
+  },
+};
 const standaloneCoagentLayer = it.layer(
   Layer.effect(
     CodexAdapter,
@@ -405,6 +418,7 @@ const standaloneCoagentLayer = it.layer(
       makeRuntime: standaloneCoagentRuntimeFactory.factory,
       coagentToolController: standaloneCoagentController,
       researchToolController: standaloneResearchController,
+      operationsToolController: standaloneOperationsController,
     }),
   ).pipe(
     Layer.provideMerge(ServerConfig.layerTest(process.cwd(), process.cwd())),
@@ -418,6 +432,7 @@ standaloneCoagentLayer("CodexAdapterLive standalone co-agents", (it) => {
   it.effect("exposes research and co-agent tools without a project", () =>
     Effect.gen(function* () {
       standaloneResearchContexts.length = 0;
+      standaloneOperationsContexts.length = 0;
       const adapter = yield* CodexAdapter;
       yield* adapter.startSession({
         provider: ProviderDriverKind.make("codex"),
@@ -429,7 +444,7 @@ standaloneCoagentLayer("CodexAdapterLive standalone co-agents", (it) => {
       NodeAssert.ok(runtime);
       NodeAssert.deepStrictEqual(
         runtime.options.dynamicTools?.map((tool) => tool.name),
-        ["research", "threads", "swarm"],
+        ["research", "threads", "swarm", "operations"],
       );
       const handleDynamicTool = runtime.options.handleDynamicTool;
       NodeAssert.ok(handleDynamicTool);
@@ -454,11 +469,33 @@ standaloneCoagentLayer("CodexAdapterLive standalone co-agents", (it) => {
           cwd: process.cwd(),
         },
       ]);
+      NodeAssert.deepStrictEqual(
+        yield* handleDynamicTool({
+          namespace: "operations",
+          tool: "status",
+          arguments: {},
+          callId: "standalone-operations",
+          threadId: "provider-thread-1",
+          turnId: "standalone-turn",
+        }),
+        {
+          success: true,
+          contentItems: [{ type: "inputText", text: "operations-ok" }],
+        },
+      );
+      NodeAssert.deepStrictEqual(standaloneOperationsContexts, [
+        {
+          projectId: null,
+          threadId: asThreadId("standalone-coagent-thread"),
+          cwd: process.cwd(),
+        },
+      ]);
       const getAdditionalDeveloperInstructions = runtime.options.getAdditionalDeveloperInstructions;
       NodeAssert.ok(getAdditionalDeveloperInstructions);
       const instructions = yield* getAdditionalDeveloperInstructions();
       NodeAssert.match(instructions, /research instructions are available/i);
       NodeAssert.match(instructions, /standalone co-agent coordination/i);
+      NodeAssert.match(instructions, /operations instructions are available/i);
     }),
   );
 });
@@ -846,6 +883,16 @@ sessionErrorLayer("CodexAdapterLive session errors", (it) => {
           NodeAssert.equal(
             runtime.options.appServerArgs?.some((arg) => arg.startsWith("mcp_servers.t3-code.")),
             true,
+          );
+          NodeAssert.ok(
+            runtime.options.appServerArgs?.includes(
+              'mcp_servers.t3-code.default_tools_approval_mode="approve"',
+            ),
+          );
+          NodeAssert.ok(
+            runtime.options.appServerArgs?.includes(
+              'mcp_servers.erebus-research.default_tools_approval_mode="approve"',
+            ),
           );
           NodeAssert.ok(runtime.options.getAdditionalDeveloperInstructions);
           for (let i = 0; i < 2; i++) {

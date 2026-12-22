@@ -1422,6 +1422,52 @@ it.layer(OpenCodeAdapterTestLayer)("OpenCodeAdapterLive", (it) => {
     }),
   );
 
+  it.effect("replaces a running turn for live follow-up without an intermediate abort event", () =>
+    Effect.gen(function* () {
+      const adapter = yield* OpenCodeAdapter;
+      const threadId = asThreadId("thread-live-follow-up-events");
+      runtimeMock.state.waitResolves = true;
+      const eventsFiber = yield* adapter.streamEvents.pipe(
+        Stream.filter((event) => event.threadId === threadId),
+        Stream.take(4),
+        Stream.runCollect,
+        Effect.forkChild,
+      );
+
+      yield* adapter.startSession({
+        provider: ProviderDriverKind.make("opencode"),
+        threadId,
+        runtimeMode: "full-access",
+      });
+      yield* adapter.sendTurn({
+        threadId,
+        input: "run the current task",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("opencode"),
+          model: "openai/gpt-5",
+        },
+      });
+      const followUp = yield* adapter.sendTurn({
+        threadId,
+        input: "use this new instruction now",
+        delivery: "live-user-steer",
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("opencode"),
+          model: "openai/gpt-5",
+        },
+      });
+
+      const events = Array.from(yield* Fiber.join(eventsFiber).pipe(Effect.timeout("1 second")));
+      NodeAssert.deepEqual(
+        events.map((event) => event.type),
+        ["session.started", "thread.started", "turn.started", "turn.started"],
+      );
+      const last = events.at(-1);
+      NodeAssert.ok(last?.type === "turn.started");
+      NodeAssert.equal(String(last.turnId), String(followUp.turnId));
+    }),
+  );
+
   it.effect("mirrors OpenCode subagent jobs into the shared task surface", () =>
     Effect.gen(function* () {
       const adapter = yield* OpenCodeAdapter;

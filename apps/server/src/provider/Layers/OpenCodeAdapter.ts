@@ -42,6 +42,7 @@ import { ServerConfig } from "../../config.ts";
 import * as McpProviderSession from "../../mcp/McpProviderSession.ts";
 import { EREBUS_MICROVM_INSTRUCTIONS } from "../../microVm/instructions.ts";
 import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
+import type { OperationsToolControllerShape } from "../../operations/Services/OperationsToolController.ts";
 import { EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS } from "../../research/researchTools.ts";
 import { buildErebusDeveloperInstructions } from "../CodexDeveloperInstructions.ts";
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
@@ -277,6 +278,8 @@ interface OpenCodeSessionContext {
   readonly sendSemaphore: Semaphore.Semaphore;
   /** Turns deliberately stopped before delivering a newer message. */
   readonly interruptedTurnIds: Set<TurnId>;
+  /** Subset of interrupted turns replaced by a live follow-up; no ready event between turns. */
+  readonly replacementTurnIds: Set<TurnId>;
   /** Child-agent jobs already mirrored into the shared task surface. */
   readonly subagentJobs: Map<string, OpenCodeSubagentJob>;
   /** Throttle for the job.list probe; undefined allows the first poll immediately. */
@@ -318,6 +321,7 @@ export interface OpenCodeAdapterLiveOptions {
   readonly nativeEventLogger?: EventNdjsonLogger;
   readonly researchToolController?: ResearchToolControllerShape;
   readonly coagentToolController?: CoagentToolControllerShape;
+  readonly operationsToolController?: OperationsToolControllerShape;
   readonly getAgentPersonaDeveloperInstructions?: () => Effect.Effect<string>;
 }
 
@@ -888,8 +892,13 @@ export function makeOpenCodeAdapter(
       context: OpenCodeSessionContext,
       turnId: TurnId,
       reason: string,
+      options?: { readonly replacement?: boolean },
     ) {
+      const replacement = options?.replacement === true;
       context.interruptedTurnIds.add(turnId);
+      if (replacement) {
+        context.replacementTurnIds.add(turnId);
+      }
       yield* runOpenCodeSdk("session.abort", () =>
         context.client.session.abort({ sessionID: context.openCodeSessionId }),
       ).pipe(Effect.mapError(toRequestError));
@@ -901,13 +910,16 @@ export function makeOpenCodeAdapter(
       ).pipe(Effect.mapError(toRequestError));
 
       if (context.activeTurnId !== turnId) {
+        context.replacementTurnIds.delete(turnId);
         return;
       }
       context.activeTurnId = undefined;
       context.activeAgent = undefined;
       context.activeVariant = undefined;
       yield* updateProviderSession(context, { status: "ready" }, { clearActiveTurnId: true });
-      if (context.interruptedTurnIds.delete(turnId)) {
+      const interrupted = context.interruptedTurnIds.delete(turnId);
+      const suppressedAbort = context.replacementTurnIds.delete(turnId);
+      if (interrupted && !suppressedAbort) {
         yield* emit({
           ...(yield* buildEventBase({ threadId: context.session.threadId, turnId })),
           type: "turn.aborted",
@@ -1389,15 +1401,17 @@ export function makeOpenCodeAdapter(
             context.activeVariant = undefined;
             yield* updateProviderSession(context, { status: "ready" }, { clearActiveTurnId: true });
             if (context.interruptedTurnIds.delete(turnId)) {
-              yield* emit({
-                ...(yield* buildEventBase({
-                  threadId: context.session.threadId,
-                  turnId,
-                  raw: event,
-                })),
-                type: "turn.aborted",
-                payload: { reason: "Interrupted by a newer message." },
-              });
+              if (!context.replacementTurnIds.delete(turnId)) {
+                yield* emit({
+                  ...(yield* buildEventBase({
+                    threadId: context.session.threadId,
+                    turnId,
+                    raw: event,
+                  })),
+                  type: "turn.aborted",
+                  payload: { reason: "Interrupted by a newer message." },
+                });
+              }
             } else {
               yield* emit({
                 ...(yield* buildEventBase({
@@ -1478,6 +1492,8 @@ export function makeOpenCodeAdapter(
           const activeTurnId = context.activeTurnId;
           const interrupted =
             activeTurnId !== undefined && context.interruptedTurnIds.delete(activeTurnId);
+          const suppressedAbort =
+            activeTurnId !== undefined && context.replacementTurnIds.delete(activeTurnId);
           context.activeTurnId = undefined;
           context.activeAgent = undefined;
           context.activeVariant = undefined;
@@ -1489,7 +1505,7 @@ export function makeOpenCodeAdapter(
             },
             { clearActiveTurnId: true, ...(interrupted ? { clearLastError: true } : {}) },
           );
-          if (activeTurnId) {
+          if (activeTurnId && !suppressedAbort) {
             yield* emit({
               ...(yield* buildEventBase({
                 threadId: context.session.threadId,
@@ -2088,6 +2104,7 @@ export function makeOpenCodeAdapter(
           turns: [],
           sendSemaphore: yield* Semaphore.make(1),
           interruptedTurnIds: new Set(),
+          replacementTurnIds: new Set(),
           subagentJobs: new Map(),
           subagentPollAtMs: undefined,
           subagentPollInFlight: false,
@@ -2134,6 +2151,7 @@ export function makeOpenCodeAdapter(
               context,
               context.activeTurnId,
               "Interrupted by a newer message.",
+              { replacement: true },
             );
           }
           const steeringTurnId = context.activeTurnId;
@@ -2194,6 +2212,13 @@ export function makeOpenCodeAdapter(
               : Effect.succeed(""),
             options?.coagentToolController
               ? options.coagentToolController.instructions({
+                  projectId: context.projectId,
+                  threadId: input.threadId,
+                  cwd: context.directory,
+                })
+              : Effect.succeed(""),
+            options?.operationsToolController
+              ? options.operationsToolController.instructions({
                   projectId: context.projectId,
                   threadId: input.threadId,
                   cwd: context.directory,
