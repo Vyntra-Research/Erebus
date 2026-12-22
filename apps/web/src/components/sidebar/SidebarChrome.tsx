@@ -6,7 +6,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { memo, useCallback, useMemo } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 
 import { cn } from "../../lib/utils";
@@ -226,6 +226,33 @@ export const SidebarAccountMenu = memo(function SidebarAccountMenu() {
   );
 });
 
+const SidebarOperationsLink = memo(function SidebarOperationsLink() {
+  const navigate = useNavigate();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const { isMobile, setOpenMobile } = useSidebar();
+  const openOperations = useCallback(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+    void navigate({ to: "/operations" });
+  }, [isMobile, navigate, setOpenMobile]);
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          isActive={pathname === "/operations"}
+          onClick={openOperations}
+          type="button"
+        >
+          <WorkflowIcon className="size-4" />
+          <span>Operations</span>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+});
+
 const SidebarFooterActions = memo(function SidebarFooterActions() {
   const navigate = useNavigate();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -267,6 +294,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       <SidebarProviderUpdatePill />
       <SidebarUpdateArchitectureWarning />
       <SidebarAccountMenu />
+      <SidebarOperationsLink />
       <SidebarFooterActions />
     </SidebarFooter>
   );

@@ -5,7 +5,7 @@
 ### Added
 
 - **Operations Pipeline**: define durable operation presets with an overall objective, heuristics, strategy, allowed resources, and an ordered map of stages with descriptive goals, instructions, exit criteria, and pre-start gates.
-- The new **Operations** dashboard builds and manages presets and shows active and recent runs with pause, resume, retry, abort, and thread links.
+- The new **Operations** dashboard is a node canvas: a preset library, draggable ordered stage cards with live run-state rings, pan/zoom controls, minimap, and a tabbed inspector for operation doctrine, resources, stage contracts, and run progress with pause, resume, retry, abort, and thread links. Operations is reachable directly from the sidebar and command palette.
 - Activate an operation in a thread with `/op <preset> [brief]` (the slash menu lists presets). The coordinator receives the operation contract and current stage on every turn through the persistent developer instructions.
 - Coordinators end running turns with explicit `operations.deliver` or `operations.report_status` (blocked or failed) tool calls. A turn without an explicit status gets one correction turn and then pauses with `delivery_missing`; stages advance only after the turn settles normally.
 - Stopping the thread, a provider crash, or a server restart pauses the active operation; resume is explicit. Gates pause before crossing into a stage and can be toggled on pending stages while an operation runs.

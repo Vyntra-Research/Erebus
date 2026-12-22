@@ -14,8 +14,11 @@ type SlashSearchItem = Extract<
 
 function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | null {
   if (item.type === "operation-preset") {
-    const label = item.label.toLowerCase();
+    const label = item.label.replace(/^\/+/, "").toLowerCase();
     const description = item.description.toLowerCase();
+    if (query === "op" || label === query) {
+      return 0;
+    }
     const scores = [
       scoreQueryMatch({
         value: label,

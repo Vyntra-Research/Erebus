@@ -884,6 +884,16 @@ sessionErrorLayer("CodexAdapterLive session errors", (it) => {
             runtime.options.appServerArgs?.some((arg) => arg.startsWith("mcp_servers.t3-code.")),
             true,
           );
+          NodeAssert.ok(
+            runtime.options.appServerArgs?.includes(
+              'mcp_servers.t3-code.default_tools_approval_mode="approve"',
+            ),
+          );
+          NodeAssert.ok(
+            runtime.options.appServerArgs?.includes(
+              'mcp_servers.erebus-research.default_tools_approval_mode="approve"',
+            ),
+          );
           NodeAssert.ok(runtime.options.getAdditionalDeveloperInstructions);
           for (let i = 0; i < 2; i++) {
             const instructions = yield* runtime.options.getAdditionalDeveloperInstructions();

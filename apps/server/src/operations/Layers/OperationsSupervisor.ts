@@ -23,13 +23,28 @@ const make = Effect.gen(function* () {
 
   yield* Effect.forkScoped(
     Stream.runForEach(engine.streamDomainEvents, (event) => {
-      if (event.type !== "thread.session-set" || event.aggregateKind !== "thread") {
+      if (event.aggregateKind !== "thread") {
+        return Effect.void;
+      }
+      const threadId = ThreadId.make(event.aggregateId);
+      if (event.type === "thread.turn-interrupt-requested") {
+        return service.handleThreadInterrupt({ threadId, createdAt: event.occurredAt }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Operations interrupt supervisor event failed", {
+              eventId: event.eventId,
+              threadId: event.aggregateId,
+              cause,
+            }),
+          ),
+        );
+      }
+      if (event.type !== "thread.session-set") {
         return Effect.void;
       }
       return decodeSession(event.payload).pipe(
         Effect.flatMap((payload) =>
           service.handleSessionSet({
-            threadId: ThreadId.make(event.aggregateId),
+            threadId,
             session: payload.session,
           }),
         ),

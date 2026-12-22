@@ -145,6 +145,38 @@ describe("searchSlashCommandItems", () => {
     expect(searchSlashCommandItems(items, "/ill")).toEqual([]);
   });
 
+  it("ranks operation presets ahead of unrelated skills for /op", () => {
+    const items = [
+      {
+        id: "skill:codex:openai-docs",
+        type: "skill",
+        provider: ProviderDriverKind.make("codex"),
+        skill: {
+          name: "openai-docs",
+          displayName: "OpenAI Docs",
+          path: "/skills/openai-docs/SKILL.md",
+          enabled: true,
+          shortDescription: "OpenAI documentation lookup",
+        },
+        label: "/skill:openai-docs",
+        description: "OpenAI documentation lookup",
+      },
+      {
+        id: "operation:preset-1",
+        type: "operation-preset",
+        presetId: "preset-1",
+        slug: "smoke-alpha",
+        label: "/op smoke-alpha",
+        description: "Smoke Alpha: Operations smoke preset",
+      },
+    ] satisfies Array<Extract<ComposerCommandItem, { type: "operation-preset" | "skill" }>>;
+
+    expect(searchSlashCommandItems(items, "op").map((item) => item.id)).toEqual([
+      "operation:preset-1",
+      "skill:codex:openai-docs",
+    ]);
+  });
+
   it("keeps skills alongside commands for an empty slash query", () => {
     const items = [
       {

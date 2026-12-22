@@ -86,6 +86,7 @@ export const LIVE_OPERATION_RUN_STATUSES = ["running", "paused", "blocked"] as c
 export const OperationStatusReason = Schema.Literals([
   "user",
   "thread_stopped",
+  "thread_interrupted",
   "thread_crashed",
   "server_restart",
   "stage_gate",

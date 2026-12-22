@@ -71,6 +71,8 @@ export const buildOperationContractInstructions = (run: OperationRun): string =>
     "Contract rules:",
     "- While the operation is running, you must end every turn with an explicit status call: operations.deliver when the stage goal is delivered, or operations.report_status with blocked or failed. Do not end a turn without one.",
     "- Record at most one explicit status per turn. After recording it, end the turn; the supervisor advances the stage only after the turn settles.",
+    "- End a turn only to deliver the current stage or to report blocked/failed with a concrete reason. Do not stop early just to summarize progress or wait for permission.",
+    "- A turn that ends without an explicit status triggers one correction reminder; if the next turn also ends without one, the operation pauses as delivery_missing.",
     "- Use exactly the current stageId shown above. You cannot deliver or report a different stage.",
     "- Do not advance or skip stages yourself; the supervisor owns stage transitions and gates.",
     "- Call operations.status when you need the full run state or prior deliveries.",
@@ -140,7 +142,7 @@ export const buildMissingStatusPrompt = (run: OperationRun): string => {
   return [
     `<erebus_operation_status_required run_id=${JSON.stringify(run.id)} stage_id=${JSON.stringify(stage.id)}>`,
     `You ended the previous turn without an explicit status for stage ${stageNumber} (${stage.title}).`,
-    "The operation did not advance. If the goal is delivered, call operations.deliver with the current stageId, summary, and evidence now. If you need a decision or cannot proceed, call operations.report_status with blocked or failed and a reason. Otherwise continue the stage and end with an explicit status. An MCP fallback session uses operations_deliver and operations_report_status. Do not end this turn without one.",
+    "The operation did not advance. If the goal is delivered, call operations.deliver with the current stageId, summary, and evidence now. If you need a decision or cannot proceed, call operations.report_status with blocked or failed and a reason. Otherwise continue the stage and end with an explicit status. This is the only automatic reminder: another turn without an explicit status pauses the operation as delivery_missing. An MCP fallback session uses operations_deliver and operations_report_status. Do not end this turn without one.",
     "</erebus_operation_status_required>",
   ].join("\n");
 };

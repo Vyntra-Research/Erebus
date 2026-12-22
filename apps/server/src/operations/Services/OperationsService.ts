@@ -44,6 +44,10 @@ export interface OperationsServiceShape {
     readonly threadId: OperationRun["threadId"];
     readonly session: OrchestrationSession;
   }) => Effect.Effect<void, OperationsError>;
+  readonly handleThreadInterrupt: (input: {
+    readonly threadId: OperationRun["threadId"];
+    readonly createdAt: string;
+  }) => Effect.Effect<void, OperationsError>;
   readonly reconcileStartup: () => Effect.Effect<void, OperationsError>;
 }
 

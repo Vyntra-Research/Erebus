@@ -1810,6 +1810,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             `mcp_servers.t3-code.url=${mcpSession.endpoint}`,
             "-c",
             'mcp_servers.t3-code.bearer_token_env_var="T3_MCP_BEARER_TOKEN"',
+            "-c",
+            'mcp_servers.t3-code.default_tools_approval_mode="approve"',
           );
         }
         if (mcpSession?.researchFallbackEndpoint) {
@@ -1818,6 +1820,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             `mcp_servers.erebus-research.url=${mcpSession.researchFallbackEndpoint}`,
             "-c",
             'mcp_servers.erebus-research.bearer_token_env_var="T3_MCP_BEARER_TOKEN"',
+            "-c",
+            'mcp_servers.erebus-research.default_tools_approval_mode="approve"',
           );
         }
         const projectId = input.projectId ?? null;

@@ -484,6 +484,7 @@ layer("OperationsService", (it) => {
 
         const resumed = yield* service.resumeRun({ runId: run!.id });
         assert.strictEqual(resumed.status, "running");
+        assert.strictEqual(resumed.stages[0]?.reminderCount, 0);
         yield* service.handleSessionSet({
           threadId: context.threadId,
           session: session({
@@ -534,6 +535,108 @@ layer("OperationsService", (it) => {
 
         const aborted = yield* service.abortRun({ runId: run!.id });
         assert.strictEqual(aborted.status, "aborted");
+      }),
+  );
+
+  it.effect(
+    "pauses on a manual turn interrupt without a reminder and ignores stale operation interrupts",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* seedThread("interrupt");
+        const service = yield* OperationsService;
+        const controller = yield* OperationsToolController;
+        const preset = yield* service.createPreset({
+          draft: draft({
+            name: "Interruptible operation",
+            stages: [
+              {
+                id: "stage-one",
+                title: "Survey",
+                goal: "Survey the target.",
+                instructions: "Collect the survey evidence.",
+                heuristics: "",
+                exitCriteria: ["Survey notes"],
+                blockBeforeStart: false,
+              },
+            ],
+          }),
+        });
+        yield* service.startRun({
+          threadId: context.threadId,
+          presetId: preset.id,
+        });
+        yield* service.handleSessionSet({
+          threadId: context.threadId,
+          session: session({
+            threadId: context.threadId,
+            status: "running",
+            activeTurnId: "turn-1",
+            updatedAt: "2026-12-16T12:20:00.000Z",
+            runtimeMode: "full-access",
+          }),
+        });
+        const delivered = yield* deliver(controller, context, "stage-one");
+        assert.isTrue(delivered.success);
+
+        const interruptAt = "2099-01-01T00:00:00.000Z";
+        yield* service.handleThreadInterrupt({
+          threadId: context.threadId,
+          createdAt: interruptAt,
+        });
+        let snapshot = yield* service.snapshot();
+        let run = latestRunForThread(snapshot.runs, context.threadId);
+        assert.strictEqual(run?.status, "paused");
+        assert.strictEqual(run?.statusReason, "thread_interrupted");
+        assert.strictEqual(run?.pendingStatus, null);
+
+        yield* service.handleSessionSet({
+          threadId: context.threadId,
+          session: session({
+            threadId: context.threadId,
+            status: "ready",
+            updatedAt: "2026-12-16T12:21:00.000Z",
+          }),
+        });
+        snapshot = yield* service.snapshot();
+        run = latestRunForThread(snapshot.runs, context.threadId);
+        assert.strictEqual(run?.status, "paused");
+        assert.strictEqual(run?.statusReason, "thread_interrupted");
+        const thread = yield* awaitThread(context.threadId);
+        assert.isFalse(
+          thread.messages.some((message) =>
+            message.text.includes("<erebus_operation_status_required"),
+          ),
+        );
+
+        const resumed = yield* service.resumeRun({ runId: run!.id });
+        assert.strictEqual(resumed.status, "running");
+        yield* service.handleThreadInterrupt({
+          threadId: context.threadId,
+          createdAt: "1970-01-01T00:00:00.000Z",
+        });
+        snapshot = yield* service.snapshot();
+        run = latestRunForThread(snapshot.runs, context.threadId);
+        assert.strictEqual(run?.status, "running");
+
+        yield* service.pauseRun({ runId: run!.id });
+        yield* service.handleThreadInterrupt({
+          threadId: context.threadId,
+          createdAt: "2099-01-01T00:00:00.000Z",
+        });
+        snapshot = yield* service.snapshot();
+        run = latestRunForThread(snapshot.runs, context.threadId);
+        assert.strictEqual(run?.status, "paused");
+        assert.strictEqual(run?.statusReason, "user");
+
+        const aborted = yield* service.abortRun({ runId: run!.id });
+        assert.strictEqual(aborted.status, "aborted");
+        yield* service.handleThreadInterrupt({
+          threadId: context.threadId,
+          createdAt: "2099-01-01T00:00:00.000Z",
+        });
+        snapshot = yield* service.snapshot();
+        run = latestRunForThread(snapshot.runs, context.threadId);
+        assert.strictEqual(run?.status, "aborted");
       }),
   );
 

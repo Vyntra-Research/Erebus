@@ -600,6 +600,9 @@ const readOnlyThreadConfig = {
       },
     },
   },
+  // Erebus-owned MCP servers are approved through app-server config because
+  // they enforce tool capabilities server-side. With approvalPolicy "never",
+  // Codex otherwise rejects every MCP tool call before Erebus can handle it.
 } as const;
 
 function runtimeModeToThreadConfig(input: RuntimeMode): {

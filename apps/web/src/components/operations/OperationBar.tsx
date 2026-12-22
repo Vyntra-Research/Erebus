@@ -36,6 +36,8 @@ export function operationStatusLabel(run: OperationRun): string {
     switch (run.statusReason) {
       case "thread_stopped":
         return "paused · thread stopped";
+      case "thread_interrupted":
+        return "paused · turn interrupted";
       case "thread_crashed":
         return "paused · thread crashed";
       case "server_restart":
@@ -68,6 +70,22 @@ export function operationStatusTone(run: OperationRun): string {
       return "text-emerald-600 dark:text-emerald-300";
     case "aborted":
       return "text-muted-foreground";
+  }
+}
+
+export function operationStatusDotClass(run: OperationRun): string {
+  switch (run.status) {
+    case "running":
+      return "bg-amber-500";
+    case "paused":
+    case "blocked":
+      return "bg-orange-500";
+    case "failed":
+      return "bg-destructive";
+    case "completed":
+      return "bg-emerald-500";
+    case "aborted":
+      return "bg-muted-foreground/50";
   }
 }
 

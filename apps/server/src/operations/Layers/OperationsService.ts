@@ -693,7 +693,7 @@ const make = Effect.gen(function* () {
                     completedAt: null,
                     blockedReason: null,
                     failureReason: null,
-                    reminderCount: mode === "blocked" ? 0 : currentStage.reminderCount,
+                    reminderCount: 0,
                     turnId: null,
                   };
           const stages = current.stages.map((stage, index) =>
@@ -1561,6 +1561,71 @@ const make = Effect.gen(function* () {
       }
     });
 
+  const handleThreadInterrupt: OperationsService["Service"]["handleThreadInterrupt"] = (input) =>
+    Effect.gen(function* () {
+      const live = yield* store
+        .findLiveRunByThread(input.threadId)
+        .pipe(Effect.mapError(mapStoreError("handleThreadInterrupt")));
+      if (!live || live.status !== "running") return;
+      const now = yield* nowIso;
+      const mutated = yield* store
+        .mutateRun(live.id, (current) => {
+          if (current.status !== "running") return null;
+          // An operation-initiated interrupt (pause/abort) may land after the
+          // user already resumed into a newer turn. Only an interrupt requested
+          // during the current turn pauses it.
+          if (current.awaitingTurnAt !== null && input.createdAt <= current.awaitingTurnAt) {
+            return null;
+          }
+          const stage = current.stages[current.currentStageIndex];
+          const next: OperationRun = {
+            ...current,
+            status: "paused",
+            statusReason: "thread_interrupted",
+            pendingStatus: null,
+            awaitingTurnAt: null,
+            turnStartedAt: null,
+            updatedAt: now,
+          };
+          return {
+            run: next,
+            events: [
+              ...(current.pendingStatus
+                ? [
+                    makeEvent("stage.delivery.discarded", "supervisor", now, {
+                      payload: {
+                        reason: "thread_interrupted",
+                        pendingStatus: current.pendingStatus,
+                      },
+                    }),
+                  ]
+                : []),
+              makeEvent("run.paused", "supervisor", now, {
+                payload: {
+                  reason: "thread_interrupted",
+                  stageId: stage?.stageId ?? null,
+                },
+              }),
+            ],
+            result: next,
+          };
+        })
+        .pipe(Effect.mapError(mapStoreError("handleThreadInterrupt")));
+      if (!mutated) return;
+      yield* appendRunActivity(
+        mutated.run,
+        "operations.run.paused",
+        "paused — turn interrupted",
+        now,
+        {
+          payload: {
+            reason: "thread_interrupted",
+            stageId: mutated.run.stages[mutated.run.currentStageIndex]?.stageId ?? null,
+          },
+        },
+      );
+    });
+
   return OperationsService.of({
     createPreset,
     updatePreset,
@@ -1574,6 +1639,7 @@ const make = Effect.gen(function* () {
     snapshot,
     stream,
     handleSessionSet,
+    handleThreadInterrupt,
     reconcileStartup,
   });
 });
