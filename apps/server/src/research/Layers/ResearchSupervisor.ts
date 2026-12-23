@@ -152,6 +152,7 @@ const makeResearchSupervisor = Effect.gen(function* () {
             text: message,
             attachments: [],
           },
+          modelSelection: context.thread.modelSelection,
           runtimeMode: context.thread.runtimeMode,
           interactionMode: "default",
           createdAt: yield* nowIso,

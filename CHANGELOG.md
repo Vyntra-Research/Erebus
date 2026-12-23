@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0-beta.3 - 2026-12-23
+
+### Fixed
+
+- Judge follow-up turns now keep the thread's model selection and Codex options, so settings such as Daybreak, reasoning effort, and service tier apply to the turn delivered after a Judge verdict instead of falling back to provider defaults.
+
 ## 3.0.0-beta.2 - 2026-12-22
 
 ### Fixed
