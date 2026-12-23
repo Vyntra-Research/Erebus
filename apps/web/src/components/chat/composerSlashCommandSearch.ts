@@ -9,10 +9,38 @@ import { scoreProviderSkill } from "../../providerSkillSearch";
 
 type SlashSearchItem = Extract<
   ComposerCommandItem,
-  { type: "slash-command" | "provider-slash-command" | "skill" }
+  { type: "slash-command" | "provider-slash-command" | "skill" | "operation-preset" }
 >;
 
 function scoreSlashCommandItem(item: SlashSearchItem, query: string): number | null {
+  if (item.type === "operation-preset") {
+    const label = item.label.replace(/^\/+/, "").toLowerCase();
+    const description = item.description.toLowerCase();
+    if (query === "op" || label === query) {
+      return 0;
+    }
+    const scores = [
+      scoreQueryMatch({
+        value: label,
+        query,
+        exactBase: 0,
+        prefixBase: 2,
+        boundaryBase: 4,
+        includesBase: 6,
+        fuzzyBase: 100,
+        boundaryMarkers: ["-", "_", "/", " "],
+      }),
+      scoreQueryMatch({
+        value: description,
+        query,
+        exactBase: 20,
+        prefixBase: 22,
+        boundaryBase: 24,
+        includesBase: 26,
+      }),
+    ].filter((score): score is number => score !== null);
+    return scores.length === 0 ? null : Math.min(...scores);
+  }
   if (item.type === "skill") {
     if (query === "skill") {
       return 0;
@@ -86,9 +114,11 @@ export function searchSlashCommandItems(
         tieBreaker:
           item.type === "slash-command"
             ? `0\u0000${item.command}`
-            : item.type === "provider-slash-command"
-              ? `1\u0000${item.command.name}\u0000${item.provider}`
-              : `2\u0000${item.skill.name}\u0000${item.provider}`,
+            : item.type === "operation-preset"
+              ? `1\u0000${item.slug}`
+              : item.type === "provider-slash-command"
+                ? `2\u0000${item.command.name}\u0000${item.provider}`
+                : `3\u0000${item.skill.name}\u0000${item.provider}`,
       },
       Number.POSITIVE_INFINITY,
     );

@@ -85,6 +85,7 @@ import { EREBUS_MICROVM_INSTRUCTIONS } from "../../microVm/instructions.ts";
 import type { CoagentToolControllerShape } from "../../coagents/Services/CoagentToolController.ts";
 import { EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS } from "../../research/researchTools.ts";
 import type { ResearchToolControllerShape } from "../../research/Services/ResearchToolController.ts";
+import type { OperationsToolControllerShape } from "../../operations/Services/OperationsToolController.ts";
 import { buildErebusHarnessInstructions } from "../CodexDeveloperInstructions.ts";
 import { resolveClaudeSdkExecutablePath } from "../Drivers/ClaudeExecutable.ts";
 import {
@@ -351,6 +352,7 @@ export interface ClaudeAdapterLiveOptions {
   readonly mcpServers?: Readonly<Record<string, McpStdioServerConfig>>;
   readonly researchToolController?: ResearchToolControllerShape;
   readonly coagentToolController?: CoagentToolControllerShape;
+  readonly operationsToolController?: OperationsToolControllerShape;
   readonly getAgentPersonaDeveloperInstructions?: () => Effect.Effect<string>;
 }
 
@@ -4370,6 +4372,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           : Effect.succeed(""),
         options?.coagentToolController
           ? options.coagentToolController.instructions(erebusToolContext)
+          : Effect.succeed(""),
+        options?.operationsToolController
+          ? options.operationsToolController.instructions(erebusToolContext)
           : Effect.succeed(""),
         Effect.succeed(researchFallbackEndpoint ? EREBUS_RESEARCH_FALLBACK_INSTRUCTIONS : ""),
       ]).pipe(Effect.map((parts) => parts.filter(Boolean).join("\n\n")));
