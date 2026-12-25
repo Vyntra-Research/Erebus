@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0-beta.4 - 2026-12-25
+
+### Added
+
+- The independent Judge now lets Codex evaluator models that advertise Daybreak use Daybreak mode. A new Judge Daybreak setting passes the explicit `daybreak_blue` access program to the Judge's `codex exec` review, alongside the configured model and reasoning effort.
+
 ## 3.0.0-beta.3 - 2026-12-23
 
 ### Fixed
