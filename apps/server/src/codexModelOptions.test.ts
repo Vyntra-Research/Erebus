@@ -4,6 +4,7 @@ import { ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 
 import {
+  getCodexCyberAccessProgramCliValue,
   getCodexCyberAccessProgramOptionValue,
   getCodexServiceTierOptionValue,
 } from "./codexModelOptions.ts";
@@ -35,4 +36,19 @@ it("reads Daybreak selection independently of the model slug", () => {
     { id: "cyberAccessProgram", value: "invalid" },
   ]);
   assert.equal(getCodexCyberAccessProgramOptionValue(invalid), undefined);
+});
+
+it("maps the selected Daybreak option to the codex exec access program value", () => {
+  const selection = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-astra", [
+    { id: "cyberAccessProgram", value: "daybreakBlue" },
+  ]);
+  assert.equal(getCodexCyberAccessProgramCliValue(selection), "daybreak_blue");
+
+  const standard = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-astra", [
+    { id: "cyberAccessProgram", value: "standard" },
+  ]);
+  assert.equal(getCodexCyberAccessProgramCliValue(standard), "standard");
+
+  const none = createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-astra");
+  assert.equal(getCodexCyberAccessProgramCliValue(none), undefined);
 });

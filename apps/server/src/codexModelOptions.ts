@@ -19,3 +19,10 @@ export function getCodexCyberAccessProgramOptionValue(
   const value = getModelSelectionStringOptionValue(modelSelection, "cyberAccessProgram");
   return value === "standard" || value === "daybreakBlue" ? value : undefined;
 }
+
+export function getCodexCyberAccessProgramCliValue(
+  modelSelection: ModelSelection | null | undefined,
+): "standard" | "daybreak_blue" | undefined {
+  const value = getCodexCyberAccessProgramOptionValue(modelSelection);
+  return value === "daybreakBlue" ? "daybreak_blue" : value;
+}

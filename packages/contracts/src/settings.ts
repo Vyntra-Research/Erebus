@@ -677,8 +677,12 @@ export const ResearchEvaluatorOptionId = Schema.Literals([
   "default",
 ]);
 export type ResearchEvaluatorOptionId = typeof ResearchEvaluatorOptionId.Type;
+export const ResearchEvaluatorCyberAccessProgram = Schema.Literals(["standard", "daybreakBlue"]);
+export type ResearchEvaluatorCyberAccessProgram = typeof ResearchEvaluatorCyberAccessProgram.Type;
 export const DEFAULT_RESEARCH_EVALUATOR_REASONING_EFFORT: ResearchEvaluatorReasoningEffort =
   "xhigh";
+export const DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM: ResearchEvaluatorCyberAccessProgram =
+  "standard";
 
 // Keep the legacy settings key and type name so existing Judge model choices survive
 // upgrades from releases that also stored Observer settings.
@@ -694,6 +698,9 @@ export const ResearchSupervisionSettings = Schema.Struct({
   ),
   evaluatorReasoningEffort: TrimmedNonEmptyString.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_RESEARCH_EVALUATOR_REASONING_EFFORT)),
+  ),
+  evaluatorCyberAccessProgram: ResearchEvaluatorCyberAccessProgram.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM)),
   ),
 }).pipe(Schema.withDecodingDefault(Effect.succeed({})));
 export type ResearchSupervisionSettings = typeof ResearchSupervisionSettings.Type;
@@ -1087,6 +1094,7 @@ export const ServerSettingsPatch = Schema.Struct({
       evaluatorModel: Schema.optionalKey(TrimmedNonEmptyString),
       evaluatorOptionId: Schema.optionalKey(ResearchEvaluatorOptionId),
       evaluatorReasoningEffort: Schema.optionalKey(TrimmedNonEmptyString),
+      evaluatorCyberAccessProgram: Schema.optionalKey(ResearchEvaluatorCyberAccessProgram),
     }),
   ),
   pentestModules: Schema.optionalKey(

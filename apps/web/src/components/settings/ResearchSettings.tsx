@@ -6,6 +6,7 @@ import {
   type SelectProviderOptionDescriptor,
 } from "@t3tools/contracts";
 import {
+  DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM,
   DEFAULT_RESEARCH_EVALUATOR_INSTANCE_ID,
   DEFAULT_RESEARCH_EVALUATOR_MODEL,
   DEFAULT_RESEARCH_EVALUATOR_REASONING_EFFORT,
@@ -52,6 +53,10 @@ function judgeOptionId(
     : "default";
 }
 
+function judgeCyberAccessProgram(value: string | undefined): "standard" | "daybreakBlue" {
+  return value === "daybreakBlue" ? "daybreakBlue" : "standard";
+}
+
 function splitModelKey(value: string): { instanceId: ProviderInstanceId; model: string } | null {
   const separator = value.indexOf(MODEL_KEY_SEPARATOR);
   if (separator < 1 || separator === value.length - 1) return null;
@@ -68,6 +73,7 @@ interface EvaluatorModelOption {
   readonly label: string;
   readonly providerLabel: string;
   readonly option: SelectProviderOptionDescriptor | undefined;
+  readonly cyberAccessProgram: SelectProviderOptionDescriptor | undefined;
 }
 
 interface CoagentModelOption {
@@ -288,6 +294,12 @@ export function ResearchSettings() {
           (candidate): candidate is SelectProviderOptionDescriptor =>
             candidate.type === "select" && JUDGE_OPTION_IDS.has(candidate.id),
         );
+        const cyberAccessProgram = model.capabilities?.optionDescriptors?.find(
+          (candidate): candidate is SelectProviderOptionDescriptor =>
+            candidate.type === "select" &&
+            candidate.id === "cyberAccessProgram" &&
+            candidate.options.some((choice) => choice.id === "daybreakBlue"),
+        );
         models.push({
           key: modelKey(provider.instanceId, model.slug),
           instanceId: provider.instanceId,
@@ -295,6 +307,7 @@ export function ResearchSettings() {
           label: model.name,
           providerLabel: provider.displayName ?? coagentProviderLabel(provider.driver),
           option,
+          cyberAccessProgram,
         });
       }
     }
@@ -307,6 +320,7 @@ export function ResearchSettings() {
         label: research.evaluatorModel,
         providerLabel: research.evaluatorInstanceId,
         option: undefined,
+        cyberAccessProgram: undefined,
       });
     }
     return models;
@@ -323,6 +337,18 @@ export function ResearchSettings() {
     effortOptions.find((option) => option.isDefault)?.id ??
     effortOptions[0]?.id ??
     DEFAULT_RESEARCH_EVALUATOR_REASONING_EFFORT;
+  const daybreakOptions = selectedModel?.cyberAccessProgram?.options ?? [];
+  const defaultDaybreak =
+    selectedModel?.cyberAccessProgram?.currentValue ??
+    daybreakOptions.find((option) => option.isDefault)?.id ??
+    DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM;
+  const daybreakValue = daybreakOptions.some(
+    (option) => option.id === research.evaluatorCyberAccessProgram,
+  )
+    ? research.evaluatorCyberAccessProgram
+    : defaultDaybreak;
+  const daybreakLabel =
+    daybreakOptions.find((option) => option.id === daybreakValue)?.label ?? daybreakValue;
 
   return (
     <SettingsPageContainer>
@@ -341,6 +367,7 @@ export function ResearchSettings() {
                     evaluatorModel: DEFAULT_RESEARCH_EVALUATOR_MODEL,
                     evaluatorOptionId: "reasoningEffort",
                     evaluatorReasoningEffort: DEFAULT_RESEARCH_EVALUATOR_REASONING_EFFORT,
+                    evaluatorCyberAccessProgram: DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM,
                   })
                 }
               />
@@ -367,6 +394,18 @@ export function ResearchSettings() {
                   evaluatorModel: selection.model,
                   evaluatorOptionId: optionId,
                   evaluatorReasoningEffort: optionValue,
+                  evaluatorCyberAccessProgram:
+                    model.cyberAccessProgram?.options.some(
+                      (option) => option.id === "daybreakBlue",
+                    ) === true
+                      ? research.evaluatorCyberAccessProgram === "daybreakBlue"
+                        ? "daybreakBlue"
+                        : judgeCyberAccessProgram(
+                            model.cyberAccessProgram.currentValue ??
+                              model.cyberAccessProgram.options.find((option) => option.isDefault)
+                                ?.id,
+                          )
+                      : DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM,
                 });
               }}
             >
@@ -427,6 +466,46 @@ export function ResearchSettings() {
             )
           }
         />
+        {daybreakOptions.length > 0 ? (
+          <SettingsRow
+            {...searchableSetting("research-evaluator-daybreak")}
+            description="Daybreak mode for independent Judge reviews when the selected model supports it."
+            resetAction={
+              research.evaluatorCyberAccessProgram !==
+              DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM ? (
+                <SettingResetButton
+                  label="Judge Daybreak"
+                  onClick={() =>
+                    updateResearch({
+                      evaluatorCyberAccessProgram: DEFAULT_RESEARCH_EVALUATOR_CYBER_ACCESS_PROGRAM,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <Select
+                value={daybreakValue}
+                onValueChange={(value) => {
+                  if (value === "standard" || value === "daybreakBlue") {
+                    updateResearch({ evaluatorCyberAccessProgram: value });
+                  }
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-40" aria-label="Judge Daybreak">
+                  <SelectValue>{daybreakLabel}</SelectValue>
+                </SelectTrigger>
+                <SelectPopup align="end" alignItemWithTrigger={false}>
+                  {daybreakOptions.map((option) => (
+                    <SelectItem hideIndicator key={option.id} value={option.id}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+            }
+          />
+        ) : null}
       </SettingsSection>
       <SettingsSection title="Co-agents" icon={<UsersIcon className="size-4" />}>
         <SettingsRow

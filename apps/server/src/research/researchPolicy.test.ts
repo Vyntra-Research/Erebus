@@ -96,6 +96,7 @@ it("records the campaign-free policy revision and pinned evaluator", () => {
       evaluatorModel: "opencode/deepseek-v4.1-flash",
       evaluatorOptionId: "variant",
       evaluatorReasoningEffort: "high",
+      evaluatorCyberAccessProgram: "standard",
     },
   );
   assert.deepEqual(openCodeSelection, {
@@ -109,6 +110,23 @@ it("records the campaign-free policy revision and pinned evaluator", () => {
     evaluatorModel: "provider/model-without-variants",
     evaluatorOptionId: "default",
     evaluatorReasoningEffort: "default",
+    evaluatorCyberAccessProgram: "standard",
   });
   assert.deepEqual(defaultProviderSelection.options, []);
+
+  const daybreakSelection = buildResearchEvaluatorModelSelection(selection, {
+    evaluatorInstanceId: ProviderInstanceId.make("codex"),
+    evaluatorModel: "gpt-6-astra",
+    evaluatorOptionId: "reasoningEffort",
+    evaluatorReasoningEffort: "max",
+    evaluatorCyberAccessProgram: "daybreakBlue",
+  });
+  assert.deepEqual(daybreakSelection, {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-6-astra",
+    options: [
+      { id: "reasoningEffort", value: "max" },
+      { id: "cyberAccessProgram", value: "daybreakBlue" },
+    ],
+  });
 });

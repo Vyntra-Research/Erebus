@@ -401,6 +401,7 @@ describe("ServerSettings independent Judge", () => {
       evaluatorModel: "gpt-daybreak-blue-latest",
       evaluatorOptionId: "reasoningEffort",
       evaluatorReasoningEffort: "xhigh",
+      evaluatorCyberAccessProgram: "standard",
     });
   });
 
@@ -413,6 +414,7 @@ describe("ServerSettings independent Judge", () => {
           evaluatorModel: " gpt-daybreak-blue-latest ",
           evaluatorOptionId: "variant",
           evaluatorReasoningEffort: "high",
+          evaluatorCyberAccessProgram: "daybreakBlue",
         },
       }).researchSupervision,
     ).toEqual({
@@ -420,6 +422,7 @@ describe("ServerSettings independent Judge", () => {
       evaluatorModel: "gpt-daybreak-blue-latest",
       evaluatorOptionId: "variant",
       evaluatorReasoningEffort: "high",
+      evaluatorCyberAccessProgram: "daybreakBlue",
     });
   });
 
@@ -427,6 +430,7 @@ describe("ServerSettings independent Judge", () => {
     { evaluatorModel: " " },
     { evaluatorReasoningEffort: " " },
     { evaluatorOptionId: "impossible" },
+    { evaluatorCyberAccessProgram: "daybreak_blue" },
   ])("rejects invalid supervision settings: %o", (researchSupervision) => {
     expect(() => decodeServerSettingsPatch({ researchSupervision })).toThrow();
   });
