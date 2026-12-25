@@ -82,10 +82,14 @@ export function buildResearchEvaluatorModelSelection(
   return {
     instanceId: settings.evaluatorInstanceId,
     model: settings.evaluatorModel,
-    options:
-      settings.evaluatorOptionId === "default"
+    options: [
+      ...(settings.evaluatorOptionId === "default"
         ? []
-        : [{ id: settings.evaluatorOptionId, value: settings.evaluatorReasoningEffort }],
+        : [{ id: settings.evaluatorOptionId, value: settings.evaluatorReasoningEffort }]),
+      ...(settings.evaluatorCyberAccessProgram === "daybreakBlue"
+        ? [{ id: "cyberAccessProgram", value: "daybreakBlue" }]
+        : []),
+    ],
   };
 }
 

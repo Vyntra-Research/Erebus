@@ -328,6 +328,31 @@ it.layer(CodexTextGenerationTestLayer)("CodexTextGeneration", (it) => {
     ),
   );
 
+  it.effect("passes an explicit Daybreak access program to codex exec", () =>
+    withFakeCodexEnv(
+      {
+        output: JSON.stringify({ ok: true }),
+        requireArg: "--cyber-access-program daybreak_blue",
+      },
+      (textGeneration) =>
+        Effect.gen(function* () {
+          const generateStructured = textGeneration.generateStructured;
+          expect(generateStructured).toBeDefined();
+          if (!generateStructured) return;
+          const result = yield* generateStructured({
+            cwd: process.cwd(),
+            prompt: "Review the finding.",
+            outputSchema: Schema.Struct({ ok: Schema.Boolean }),
+            modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-astra", [
+              { id: "reasoningEffort", value: "max" },
+              { id: "cyberAccessProgram", value: "daybreakBlue" },
+            ]),
+          });
+          expect(result).toEqual({ ok: true });
+        }),
+    ),
+  );
+
   it.effect("generates commit message with branch when includeBranch is true", () =>
     withFakeCodexEnv(
       {

@@ -101,6 +101,11 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/research",
   },
   {
+    id: "research-evaluator-daybreak",
+    title: "Judge Daybreak",
+    to: "/settings/research",
+  },
+  {
     id: "coagent-inherit",
     title: "Co-agent model inheritance",
     to: "/settings/research",
