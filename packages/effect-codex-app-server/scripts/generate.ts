@@ -667,6 +667,29 @@ const generateFiles = Effect.fn("generateFiles")(function* () {
           { type: "null" },
         ],
       };
+      (properties as Record<string, unknown>).daybreakEnabled = {
+        anyOf: [{ type: "boolean" }, { type: "null" }],
+        description:
+          "Initial Daybreak choice for this persistent thread. Omitted or null leaves it unset. This does not select a turn's `cyberAccessProgram` or grant access. Not supported for ephemeral threads.",
+      };
+    }
+  }
+
+  // The pinned upstream JSON export predates the experimental thread-level
+  // Daybreak preference used by automatic goal continuation.
+  const threadMetadataUpdateParams = aggregateSchemas.V2ThreadMetadataUpdateParams;
+  if (
+    threadMetadataUpdateParams &&
+    typeof threadMetadataUpdateParams === "object" &&
+    !Array.isArray(threadMetadataUpdateParams)
+  ) {
+    const properties = (threadMetadataUpdateParams as Record<string, unknown>).properties;
+    if (properties && !Array.isArray(properties) && typeof properties === "object") {
+      (properties as Record<string, unknown>).daybreakEnabled = {
+        anyOf: [{ type: "boolean" }, { type: "null" }],
+        description:
+          "Save the client's Daybreak choice for this persistent thread. Omitted or null leaves it unchanged. This does not select a turn's `cyberAccessProgram` or grant access.",
+      };
     }
   }
 

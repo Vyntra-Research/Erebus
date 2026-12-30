@@ -94,6 +94,7 @@ type ServerNotificationHandler = (
 const ThreadResumeResponseSessionMetadata = Schema.Struct({
   cwd: Schema.String,
   model: Schema.String,
+  modelProvider: Schema.optionalKey(Schema.String),
   thread: Schema.Struct({
     id: Schema.String,
   }),

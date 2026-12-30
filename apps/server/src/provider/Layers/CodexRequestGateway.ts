@@ -17,8 +17,8 @@ import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 
 export const CODEX_REQUEST_GATEWAY_ROUTE_PREFIX = "/internal/codex";
 export const CODEX_REQUEST_GATEWAY_TOKEN_ENV = "EREBUS_CODEX_REQUEST_GATEWAY_TOKEN";
+export const LEGACY_CODEX_REQUEST_GATEWAY_PROVIDER_ID = "erebus_router";
 export const CHATGPT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex";
-const CODEX_REQUEST_GATEWAY_PROVIDER_ID = "erebus_router";
 
 const CHATGPT_TOKEN_ENDPOINT = "https://auth.openai.com/oauth/token";
 const CODEX_OAUTH_CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -39,27 +39,37 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
+export function codexDaybreakPropagationAppServerArgs(): ReadonlyArray<string> {
+  return ["-c", "features.daybreak_program_propagation=true"];
+}
+
 export function codexRequestGatewayAppServerArgs(endpoint: string): ReadonlyArray<string> {
-  const provider = `model_providers.${CODEX_REQUEST_GATEWAY_PROVIDER_ID}`;
+  // Codex propagates a thread's saved Daybreak choice to automatic goal and
+  // queue turns only through the first-party `openai` provider. Keep the route
+  // through the account gateway with the built-in provider's base URL override.
+  const legacyProvider = `model_providers.${LEGACY_CODEX_REQUEST_GATEWAY_PROVIDER_ID}`;
   return [
     "-c",
-    `model_provider=${tomlString(CODEX_REQUEST_GATEWAY_PROVIDER_ID)}`,
+    `model_provider=${tomlString("openai")}`,
     "-c",
-    `${provider}.name=${tomlString("OpenAI")}`,
+    `openai_base_url=${tomlString(endpoint)}`,
+    ...codexDaybreakPropagationAppServerArgs(),
+    // Pre-beta.5 threads persisted this custom provider id. Keep the definition
+    // so Codex can load and fork them into the built-in provider for migration.
     "-c",
-    `${provider}.base_url=${tomlString(endpoint)}`,
+    `${legacyProvider}.name=${tomlString("OpenAI")}`,
     "-c",
-    `${provider}.env_key=${tomlString(CODEX_REQUEST_GATEWAY_TOKEN_ENV)}`,
+    `${legacyProvider}.base_url=${tomlString(endpoint)}`,
     "-c",
-    `${provider}.wire_api=${tomlString("responses")}`,
+    `${legacyProvider}.env_key=${tomlString(CODEX_REQUEST_GATEWAY_TOKEN_ENV)}`,
     "-c",
-    `${provider}.requires_openai_auth=false`,
+    `${legacyProvider}.wire_api=${tomlString("responses")}`,
     "-c",
-    `${provider}.supports_websockets=false`,
-    // Codex only forwards explicit `cyberAccessProgram` values for providers that
-    // declare this capability; custom provider ids do not inherit it from `openai`.
+    `${legacyProvider}.requires_openai_auth=false`,
     "-c",
-    `${provider}.capabilities.cyber_access_programs=true`,
+    `${legacyProvider}.supports_websockets=false`,
+    "-c",
+    `${legacyProvider}.capabilities.cyber_access_programs=true`,
   ];
 }
 
@@ -110,6 +120,7 @@ export interface CodexRequestGatewayShape {
   readonly enabled: boolean;
   readonly endpoint: string;
   readonly authorizationToken: string;
+  readonly acceptsAuthorization: (authorization: string | undefined) => Effect.Effect<boolean>;
   readonly registerAccount: (input: {
     readonly instanceId: ProviderInstanceId;
     readonly homePath: string;
@@ -125,6 +136,7 @@ const disabledGateway = (): CodexRequestGatewayShape => ({
   enabled: false,
   endpoint: "",
   authorizationToken: "",
+  acceptsAuthorization: () => Effect.succeed(false),
   registerAccount: () => Effect.void,
   registeredInstanceIds: Effect.succeed([]),
   forward: () =>
@@ -339,14 +351,25 @@ export function makeCodexRequestGatewayService(input: {
 }): CodexRequestGatewayShape {
   const accounts = new Map<ProviderInstanceId, RegisteredCodexAccount>();
   const refreshes = new Map<string, Promise<CodexCredentials>>();
+  const authorizedTokens = new Set<string>();
   const fetch = input.fetch ?? globalThis.fetch;
   const now = input.now ?? Date.now;
+
+  const rememberAuthorizedToken = (token: string) => {
+    if (authorizedTokens.has(token)) return;
+    if (authorizedTokens.size >= 64) {
+      const oldest = authorizedTokens.values().next().value;
+      if (oldest !== undefined) authorizedTokens.delete(oldest);
+    }
+    authorizedTokens.add(token);
+  };
 
   const resolveCredentials = async (
     account: RegisteredCodexAccount,
     forceRefresh: boolean,
   ): Promise<CodexCredentials> => {
     const current = await readCredentials(account.homePath);
+    rememberAuthorizedToken(current.accessToken);
     if (!current.refreshToken || (!forceRefresh && !accessTokenNeedsRefresh(current, now()))) {
       return current;
     }
@@ -359,12 +382,42 @@ export function makeCodexRequestGatewayService(input: {
       current,
       fetch,
       now: now(),
-    }).finally(() => {
-      if (refreshes.get(authPath) === refresh) refreshes.delete(authPath);
-    });
+    })
+      .then((refreshed) => {
+        rememberAuthorizedToken(current.accessToken);
+        rememberAuthorizedToken(refreshed.accessToken);
+        return refreshed;
+      })
+      .finally(() => {
+        if (refreshes.get(authPath) === refresh) refreshes.delete(authPath);
+      });
     refreshes.set(authPath, refresh);
     return refresh;
   };
+
+  const acceptsAuthorization: CodexRequestGatewayShape["acceptsAuthorization"] = (authorization) =>
+    Effect.tryPromise({
+      try: async () => {
+        if (!authorization) return false;
+        const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
+        if (!match?.[1]) return false;
+        const token = match[1].trim();
+        if (!token) return false;
+        if (token === input.authorizationToken) return true;
+        if (authorizedTokens.has(token)) return true;
+        for (const account of accounts.values()) {
+          try {
+            const credentials = await readCredentials(account.homePath);
+            rememberAuthorizedToken(credentials.accessToken);
+            if (credentials.accessToken === token) return true;
+          } catch {
+            // An account without readable auth cannot authenticate the request.
+          }
+        }
+        return false;
+      },
+      catch: () => undefined,
+    }).pipe(Effect.orElseSucceed(() => false));
 
   const registerAccount: CodexRequestGatewayShape["registerAccount"] = (registration) =>
     Effect.acquireRelease(
@@ -424,6 +477,7 @@ export function makeCodexRequestGatewayService(input: {
     enabled: true,
     endpoint: input.endpoint,
     authorizationToken: input.authorizationToken,
+    acceptsAuthorization,
     registerAccount,
     registeredInstanceIds: Effect.sync(() => Array.from(accounts.keys())),
     forward,

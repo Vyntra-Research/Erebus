@@ -46,6 +46,7 @@ import {
   MANAGED_ARGOS_READ_TOOLS,
 } from "../../argosToolPolicy.ts";
 import { buildCodexInitializeParams } from "./CodexProvider.ts";
+import { LEGACY_CODEX_REQUEST_GATEWAY_PROVIDER_ID } from "./CodexRequestGateway.ts";
 import { codexSessionAppServerArgs } from "./codexLaunchArgs.ts";
 import { readCodexThreadRolloutSize } from "../Drivers/CodexRolloutPathRepair.ts";
 import { expandHomePath } from "../../pathExpansion.ts";
@@ -211,6 +212,7 @@ export interface CodexSessionRuntimeOptions {
   readonly runtimeMode: RuntimeMode;
   readonly model?: string;
   readonly serviceTier?: CodexServiceTier | undefined;
+  readonly cyberAccessProgram?: "standard" | "daybreakBlue";
   readonly resumeCursor?: CodexResumeCursor;
   readonly appServerArgs?: ReadonlyArray<string>;
   readonly browserToolsAvailable?: boolean;
@@ -680,6 +682,7 @@ function buildThreadStartParams(input: {
   readonly runtimeMode: RuntimeMode;
   readonly model: string | undefined;
   readonly serviceTier: CodexServiceTier | undefined;
+  readonly daybreakEnabled?: boolean;
   readonly developerInstructions?: string;
   readonly dynamicTools?: ReadonlyArray<EffectCodexSchema.V2ThreadStartParams__DynamicToolSpec>;
 }): EffectCodexSchema.V2ThreadStartParams {
@@ -693,6 +696,7 @@ function buildThreadStartParams(input: {
     ...(input.dynamicTools ? { dynamicTools: input.dynamicTools } : {}),
     ...(input.model ? { model: input.model } : {}),
     ...(input.serviceTier ? { serviceTier: input.serviceTier } : {}),
+    ...(input.daybreakEnabled !== undefined ? { daybreakEnabled: input.daybreakEnabled } : {}),
     ...(input.developerInstructions?.trim()
       ? { developerInstructions: input.developerInstructions }
       : {}),
@@ -867,6 +871,7 @@ export const openCodexThread = (input: {
   readonly requestedModel: string | undefined;
   readonly serviceTier: CodexServiceTier | undefined;
   readonly resumeThreadId: string | undefined;
+  readonly daybreakEnabled?: boolean;
   readonly developerInstructions?: string;
   readonly dynamicTools?: ReadonlyArray<EffectCodexSchema.V2ThreadStartParams__DynamicToolSpec>;
 }): Effect.Effect<CodexThreadOpenResponse, CodexErrors.CodexAppServerError> => {
@@ -876,6 +881,7 @@ export const openCodexThread = (input: {
     runtimeMode: input.runtimeMode,
     model: input.requestedModel,
     serviceTier: input.serviceTier,
+    ...(input.daybreakEnabled !== undefined ? { daybreakEnabled: input.daybreakEnabled } : {}),
     ...(input.developerInstructions ? { developerInstructions: input.developerInstructions } : {}),
     ...(input.dynamicTools ? { dynamicTools: input.dynamicTools } : {}),
   });
@@ -884,7 +890,11 @@ export const openCodexThread = (input: {
     return input.client.request("thread/start", startParams);
   }
 
-  const { dynamicTools: _dynamicTools, ...resumeParams } = startParams;
+  const {
+    dynamicTools: _dynamicTools,
+    daybreakEnabled: _daybreakEnabled,
+    ...resumeParams
+  } = startParams;
 
   return input.client.request("thread/resume", {
     threadId: resumeThreadId,
@@ -892,6 +902,57 @@ export const openCodexThread = (input: {
     ...resumeParams,
   });
 };
+
+interface CodexThreadDaybreakSyncClient {
+  readonly request: (
+    method: "thread/metadata/update",
+    payload: EffectCodexSchema.V2ThreadMetadataUpdateParams,
+  ) => Effect.Effect<unknown, CodexErrors.CodexAppServerError>;
+}
+
+export const syncCodexThreadDaybreakPreference = (input: {
+  readonly client: CodexThreadDaybreakSyncClient;
+  readonly threadId: string;
+  readonly daybreakEnabled: boolean;
+}): Effect.Effect<void, CodexErrors.CodexAppServerError> =>
+  input.client
+    .request("thread/metadata/update", {
+      threadId: input.threadId,
+      daybreakEnabled: input.daybreakEnabled,
+    })
+    .pipe(Effect.asVoid);
+
+const CodexForkMigrationResponse = Schema.Struct({
+  cwd: Schema.String,
+  model: Schema.String,
+  modelProvider: Schema.String,
+  thread: Schema.Struct({
+    id: Schema.String,
+  }),
+});
+const decodeCodexForkMigrationResponse = Schema.decodeUnknownEffect(CodexForkMigrationResponse);
+
+export function shouldMigrateLegacyCodexThreadProvider(modelProvider: string | undefined): boolean {
+  return modelProvider === LEGACY_CODEX_REQUEST_GATEWAY_PROVIDER_ID;
+}
+
+export function buildLegacyCodexThreadForkParams(input: {
+  readonly resumeThreadId: string;
+  readonly startParams: EffectCodexSchema.V2ThreadStartParams;
+}): Record<string, unknown> {
+  const {
+    dynamicTools: _dynamicTools,
+    daybreakEnabled: _daybreakEnabled,
+    ...forkParams
+  } = input.startParams;
+  return {
+    ...forkParams,
+    threadId: input.resumeThreadId,
+    modelProvider: "openai",
+    excludeTurns: true,
+    deferGoalContinuation: true,
+  };
+}
 
 export function buildTurnSteerParams(
   threadId: string,
@@ -1393,7 +1454,21 @@ export const makeCodexSessionRuntime = (
     const sessionRef = yield* Ref.make<ProviderSession>(initialSession);
     const historyRebaseGateRef = yield* Ref.make<Deferred.Deferred<void> | null>(null);
     const lastCompactionSignalRef = yield* Ref.make<string | null>(null);
+    const syncedDaybreakEnabledRef = yield* Ref.make<boolean | undefined>(undefined);
     const offerEvent = (event: ProviderEvent) => Queue.offer(events, event).pipe(Effect.asVoid);
+
+    const syncThreadDaybreakPreference = (providerThreadId: string, enabled: boolean) =>
+      Ref.get(syncedDaybreakEnabledRef).pipe(
+        Effect.flatMap((current) =>
+          current === enabled
+            ? Effect.void
+            : syncCodexThreadDaybreakPreference({
+                client,
+                threadId: providerThreadId,
+                daybreakEnabled: enabled,
+              }).pipe(Effect.tap(() => Ref.set(syncedDaybreakEnabledRef, enabled))),
+        ),
+      );
 
     const emitEvent = (event: Omit<ProviderEvent, "id" | "provider" | "createdAt">) =>
       Effect.gen(function* () {
@@ -2426,6 +2501,10 @@ export const makeCodexSessionRuntime = (
         }
       }
 
+      const initialDaybreakEnabled =
+        options.cyberAccessProgram !== undefined
+          ? options.cyberAccessProgram === "daybreakBlue"
+          : undefined;
       const opened = yield* openCodexThread({
         client,
         threadId: options.threadId,
@@ -2434,18 +2513,84 @@ export const makeCodexSessionRuntime = (
         requestedModel,
         serviceTier: options.serviceTier,
         resumeThreadId,
+        ...(initialDaybreakEnabled !== undefined
+          ? { daybreakEnabled: initialDaybreakEnabled }
+          : {}),
         ...(threadDeveloperInstructions
           ? { developerInstructions: threadDeveloperInstructions }
           : {}),
         ...(options.dynamicTools ? { dynamicTools: options.dynamicTools } : {}),
       });
 
-      const providerThreadId = opened.thread.id;
+      let openedSession = {
+        threadId: opened.thread.id,
+        cwd: opened.cwd,
+        model: opened.model,
+      };
+      if (
+        resumeThreadId !== undefined &&
+        shouldMigrateLegacyCodexThreadProvider(opened.modelProvider)
+      ) {
+        const forkParams = buildLegacyCodexThreadForkParams({
+          resumeThreadId,
+          startParams: buildThreadStartParams({
+            cwd: options.cwd,
+            runtimeMode: options.runtimeMode,
+            model: requestedModel,
+            serviceTier: options.serviceTier,
+            ...(initialDaybreakEnabled !== undefined
+              ? { daybreakEnabled: initialDaybreakEnabled }
+              : {}),
+            ...(threadDeveloperInstructions
+              ? { developerInstructions: threadDeveloperInstructions }
+              : {}),
+            ...(options.dynamicTools ? { dynamicTools: options.dynamicTools } : {}),
+          }),
+        });
+        const forkExit = yield* client.raw.request("thread/fork", forkParams).pipe(Effect.exit);
+        if (Exit.isSuccess(forkExit)) {
+          const decodedFork = yield* decodeCodexForkMigrationResponse(forkExit.value).pipe(
+            Effect.exit,
+          );
+          if (Exit.isSuccess(decodedFork)) {
+            openedSession = {
+              threadId: decodedFork.value.thread.id,
+              cwd: decodedFork.value.cwd,
+              model: decodedFork.value.model,
+            };
+            yield* Effect.logInfo(
+              "Migrated a legacy Codex thread to the built-in OpenAI provider.",
+              {
+                threadId: options.threadId,
+                sourceProviderThreadId: opened.thread.id,
+                providerThreadId: openedSession.threadId,
+              },
+            );
+          } else {
+            yield* Effect.logWarning("Could not decode the legacy Codex thread migration fork.", {
+              threadId: options.threadId,
+              cause: Cause.pretty(decodedFork.cause),
+            });
+          }
+        } else {
+          yield* Effect.logWarning(
+            "Could not fork a legacy Codex thread to the built-in OpenAI provider.",
+            {
+              threadId: options.threadId,
+              cause: Cause.pretty(forkExit.cause),
+            },
+          );
+        }
+      }
+      const providerThreadId = openedSession.threadId;
+      if (initialDaybreakEnabled !== undefined) {
+        yield* syncThreadDaybreakPreference(providerThreadId, initialDaybreakEnabled);
+      }
       const session = {
         ...(yield* Ref.get(sessionRef)),
         status: "ready",
-        cwd: opened.cwd,
-        model: opened.model,
+        cwd: openedSession.cwd,
+        model: openedSession.model,
         resumeCursor: { threadId: providerThreadId },
         updatedAt: yield* nowIso,
       } satisfies ProviderSession;
@@ -2522,6 +2667,12 @@ export const makeCodexSessionRuntime = (
                   cause,
                 }),
               ),
+            );
+          }
+          if (input.cyberAccessProgram !== undefined) {
+            yield* syncThreadDaybreakPreference(
+              providerThreadId,
+              input.cyberAccessProgram === "daybreakBlue",
             );
           }
           const normalizedModel = normalizeCodexModelSlug(

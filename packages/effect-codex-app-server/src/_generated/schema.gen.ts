@@ -40473,10 +40473,15 @@ export const V2ThreadLoadedListResponse = Schema.Struct({
 }).annotate({ title: "ThreadLoadedListResponse" });
 
 export type V2ThreadMetadataUpdateParams = {
+  readonly daybreakEnabled?: boolean | null;
   readonly gitInfo?: V2ThreadMetadataUpdateParams__ThreadMetadataGitInfoUpdateParams | null;
   readonly threadId: string;
 };
 export const V2ThreadMetadataUpdateParams = Schema.Struct({
+  daybreakEnabled: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])).annotate({
+    description:
+      "Save the client's Daybreak choice for this persistent thread. Omitted or null leaves it unchanged. This does not select a turn's `cyberAccessProgram` or grant access.",
+  }),
   gitInfo: Schema.optionalKey(
     Schema.Union([
       V2ThreadMetadataUpdateParams__ThreadMetadataGitInfoUpdateParams,
@@ -42217,6 +42222,7 @@ export type V2ThreadStartParams = {
   readonly baseInstructions?: string | null;
   readonly config?: { readonly [x: string]: unknown } | null;
   readonly cwd?: string | null;
+  readonly daybreakEnabled?: boolean | null;
   readonly developerInstructions?: string | null;
   readonly dynamicTools?: ReadonlyArray<V2ThreadStartParams__DynamicToolSpec> | null;
   readonly ephemeral?: boolean | null;
@@ -42244,6 +42250,10 @@ export const V2ThreadStartParams = Schema.Struct({
     Schema.Union([Schema.Record(Schema.String, Schema.Unknown), Schema.Null]),
   ),
   cwd: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
+  daybreakEnabled: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.Null])).annotate({
+    description:
+      "Initial Daybreak choice for this persistent thread. Omitted or null leaves it unset. This does not select a turn's `cyberAccessProgram` or grant access. Not supported for ephemeral threads.",
+  }),
   developerInstructions: Schema.optionalKey(Schema.Union([Schema.String, Schema.Null])),
   dynamicTools: Schema.optionalKey(
     Schema.Union([

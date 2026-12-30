@@ -18,6 +18,7 @@ import { codexSessionAppServerArgs } from "./codexLaunchArgs.ts";
 import {
   automaticCodexMcpElicitationResponse,
   automaticCodexCommandApproval,
+  buildLegacyCodexThreadForkParams,
   buildTurnSteerParams,
   buildTurnStartParams,
   describeMcpElicitation,
@@ -25,6 +26,8 @@ import {
   hasConfiguredMcpServer,
   makeMemoryConsolidationNotificationFilter,
   openCodexThread,
+  shouldMigrateLegacyCodexThreadProvider,
+  syncCodexThreadDaybreakPreference,
   toMcpElicitationResponse,
   validateCodexHistoryFreeResumeVersion,
 } from "./CodexSessionRuntime.ts";
@@ -999,6 +1002,122 @@ describe("openCodexThread", () => {
       NodeAssert.equal(resumePayload?.threadId, "provider-thread-1");
       NodeAssert.equal(resumePayload?.excludeTurns, true);
       NodeAssert.equal(resumePayload?.developerInstructions, "persona:capri");
+    }),
+  );
+
+  it.effect("sets Daybreak on fresh threads and keeps it out of thread/resume", () =>
+    Effect.gen(function* () {
+      let startPayload: CodexRpc.ClientRequestParamsByMethod["thread/start"] | undefined;
+      let resumePayload: CodexRpc.ClientRequestParamsByMethod["thread/resume"] | undefined;
+      const client = {
+        request: <M extends "thread/start" | "thread/resume">(
+          method: M,
+          payload: CodexRpc.ClientRequestParamsByMethod[M],
+        ) => {
+          if (method === "thread/start") {
+            startPayload = payload as CodexRpc.ClientRequestParamsByMethod["thread/start"];
+          } else {
+            resumePayload = payload as CodexRpc.ClientRequestParamsByMethod["thread/resume"];
+          }
+          return Effect.succeed(
+            makeThreadOpenResponse(
+              "thread-with-daybreak",
+            ) as CodexRpc.ClientRequestResponsesByMethod[M],
+          );
+        },
+      };
+
+      yield* openCodexThread({
+        client,
+        threadId: ThreadId.make("thread-daybreak-fresh"),
+        runtimeMode: "full-access",
+        cwd: "/tmp/project",
+        requestedModel: "gpt-6-astra",
+        serviceTier: undefined,
+        resumeThreadId: undefined,
+        daybreakEnabled: true,
+      });
+      NodeAssert.equal(startPayload?.daybreakEnabled, true);
+
+      yield* openCodexThread({
+        client,
+        threadId: ThreadId.make("thread-daybreak-resume"),
+        runtimeMode: "full-access",
+        cwd: "/tmp/project",
+        requestedModel: "gpt-6-astra",
+        serviceTier: undefined,
+        resumeThreadId: "provider-thread-daybreak",
+        daybreakEnabled: true,
+      });
+      NodeAssert.equal("daybreakEnabled" in (resumePayload ?? {}), false);
+    }),
+  );
+
+  it("builds a fork that migrates only the legacy gateway provider to OpenAI", () => {
+    NodeAssert.equal(shouldMigrateLegacyCodexThreadProvider("erebus_router"), true);
+    NodeAssert.equal(shouldMigrateLegacyCodexThreadProvider("openai"), false);
+    NodeAssert.equal(shouldMigrateLegacyCodexThreadProvider(undefined), false);
+
+    const forkParams = buildLegacyCodexThreadForkParams({
+      resumeThreadId: "provider-thread-legacy",
+      startParams: {
+        cwd: "/tmp/project",
+        approvalPolicy: "on-request",
+        approvalsReviewer: "user",
+        sandbox: "danger-full-access",
+        model: "gpt-6-astra",
+        daybreakEnabled: true,
+        developerInstructions: "persona:capri",
+        dynamicTools: [
+          {
+            type: "namespace",
+            name: "research",
+            description: "Research controls",
+            tools: [],
+          },
+        ],
+      },
+    });
+
+    NodeAssert.equal(forkParams.threadId, "provider-thread-legacy");
+    NodeAssert.equal(forkParams.modelProvider, "openai");
+    NodeAssert.equal(forkParams.excludeTurns, true);
+    NodeAssert.equal(forkParams.deferGoalContinuation, true);
+    NodeAssert.equal(forkParams.model, "gpt-6-astra");
+    NodeAssert.equal(forkParams.cwd, "/tmp/project");
+    NodeAssert.equal(forkParams.developerInstructions, "persona:capri");
+    NodeAssert.equal("dynamicTools" in forkParams, false);
+    NodeAssert.equal("daybreakEnabled" in forkParams, false);
+  });
+
+  it.effect("saves the thread Daybreak preference through metadata/update", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly method: string; readonly payload: unknown }> = [];
+      const client = {
+        request: (
+          method: "thread/metadata/update",
+          payload: EffectCodexSchema.V2ThreadMetadataUpdateParams,
+        ) => {
+          calls.push({ method, payload });
+          return Effect.succeed({ thread: { id: "provider-thread-daybreak" } });
+        },
+      };
+
+      yield* syncCodexThreadDaybreakPreference({
+        client,
+        threadId: "provider-thread-daybreak",
+        daybreakEnabled: true,
+      });
+
+      NodeAssert.deepStrictEqual(calls, [
+        {
+          method: "thread/metadata/update",
+          payload: {
+            threadId: "provider-thread-daybreak",
+            daybreakEnabled: true,
+          },
+        },
+      ]);
     }),
   );
 

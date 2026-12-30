@@ -60,11 +60,17 @@ export const handleCodexGatewayRequest = (method: "GET" | "POST") =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const gateway = yield* CodexRequestGateway;
-    const accountRouter = yield* CodexAccountRouter;
-    const providerRegistry = yield* ProviderRegistry;
-    if (request.headers.authorization !== `Bearer ${gateway.authorizationToken}`) {
+    if (request.headers.upgrade?.toLowerCase() === "websocket") {
+      // Codex's built-in provider prefers Responses over WebSocket. 426 makes
+      // it fall back to HTTP immediately instead of retrying a failed upgrade.
+      return HttpServerResponse.empty({ status: 426 });
+    }
+    const authorized = yield* gateway.acceptsAuthorization(request.headers.authorization);
+    if (!authorized) {
       return HttpServerResponse.empty({ status: 404 });
     }
+    const accountRouter = yield* CodexAccountRouter;
+    const providerRegistry = yield* ProviderRegistry;
 
     const requestUrl = HttpServerRequest.toURL(request);
     if (Option.isNone(requestUrl)) {
