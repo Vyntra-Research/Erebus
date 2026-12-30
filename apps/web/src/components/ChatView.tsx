@@ -6918,6 +6918,7 @@ function ChatViewContent(props: ChatViewProps) {
             text: trimmed,
             attachments: message.attachments ?? [],
           },
+          modelSelection: activeThread.modelSelection,
           runtimeMode: activeThread.runtimeMode,
           interactionMode: activeThread.interactionMode,
           createdAt: new Date().toISOString(),

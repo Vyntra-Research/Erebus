@@ -374,6 +374,7 @@ validationLayer("CodexAdapterLive validation", (it) => {
         runtimeMode: "full-access",
         browserToolsAvailable: false,
         webToolsAvailable: false,
+        appServerArgs: ["-c", "features.daybreak_program_propagation=true"],
       });
     }),
   );
@@ -970,22 +971,56 @@ sessionErrorLayer("CodexAdapterLive session errors", (it) => {
       NodeAssert.ok(runtime);
       NodeAssert.ok(
         runtime.options.appServerArgs?.includes(
+          'openai_base_url="http://127.0.0.1:43123/internal/codex"',
+        ),
+      );
+      NodeAssert.ok(
+        runtime.options.appServerArgs?.includes("features.daybreak_program_propagation=true"),
+      );
+      NodeAssert.ok(runtime.options.appServerArgs?.includes('model_provider="openai"'));
+      NodeAssert.ok(
+        runtime.options.appServerArgs?.includes(
           'model_providers.erebus_router.base_url="http://127.0.0.1:43123/internal/codex"',
         ),
       );
-      NodeAssert.ok(
-        runtime.options.appServerArgs?.includes(
-          'model_providers.erebus_router.env_key="EREBUS_CODEX_REQUEST_GATEWAY_TOKEN"',
-        ),
-      );
-      NodeAssert.ok(
-        runtime.options.appServerArgs?.includes('model_providers.erebus_router.name="OpenAI"'),
-      );
-      NodeAssert.ok(runtime.options.appServerArgs?.includes('model_provider="erebus_router"'));
       NodeAssert.equal(runtime.options.environment?.EXISTING_VALUE, "preserved");
       NodeAssert.equal(
         runtime.options.environment?.EREBUS_CODEX_REQUEST_GATEWAY_TOKEN,
         "gateway-secret",
+      );
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("passes the thread's initial Daybreak preference into the runtime", () => {
+    const runtimeFactory = makeRuntimeFactory();
+    const layer = Layer.effect(
+      CodexAdapter,
+      makeCodexAdapter(decodeCodexSettings({}), {
+        makeRuntime: runtimeFactory.factory,
+      }),
+    ).pipe(
+      Layer.provideMerge(ServerConfig.layerTest(process.cwd(), process.cwd())),
+      Layer.provideMerge(ServerSettingsService.layerTest()),
+      Layer.provideMerge(providerSessionDirectoryTestLayer),
+      Layer.provideMerge(NodeServices.layer),
+    );
+
+    return Effect.gen(function* () {
+      const adapter = yield* CodexAdapter;
+      yield* adapter.startSession({
+        provider: ProviderDriverKind.make("codex"),
+        threadId: asThreadId("sess-daybreak-start"),
+        runtimeMode: "full-access",
+        modelSelection: createModelSelection(ProviderInstanceId.make("codex"), "gpt-6-astra", [
+          { id: "cyberAccessProgram", value: "daybreakBlue" },
+        ]),
+      });
+
+      const runtime = runtimeFactory.lastRuntime;
+      NodeAssert.ok(runtime);
+      NodeAssert.equal(runtime.options.cyberAccessProgram, "daybreakBlue");
+      NodeAssert.ok(
+        runtime.options.appServerArgs?.includes("features.daybreak_program_propagation=true"),
       );
     }).pipe(Effect.provide(layer));
   });

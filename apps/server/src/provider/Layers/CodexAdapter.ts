@@ -87,8 +87,9 @@ import {
 import { type EventNdjsonLogger, makeEventNdjsonLogger } from "./EventNdjsonLogger.ts";
 import { resolveCodexLaunchArgs } from "./codexLaunchArgs.ts";
 import {
-  codexRequestGatewayAppServerArgs,
   CODEX_REQUEST_GATEWAY_TOKEN_ENV,
+  codexDaybreakPropagationAppServerArgs,
+  codexRequestGatewayAppServerArgs,
 } from "./CodexRequestGateway.ts";
 import { makeInitializedCodexClient } from "./CodexProvider.ts";
 import { inspectManagedCodexThreadDeletion } from "../Drivers/CodexThreadDeletionGuard.ts";
@@ -1800,10 +1801,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           input.modelSelection?.instanceId === boundInstanceId
             ? getCodexServiceTierOptionValue(input.modelSelection)
             : undefined;
+        const cyberAccessProgram =
+          input.modelSelection?.instanceId === boundInstanceId
+            ? getCodexCyberAccessProgramOptionValue(input.modelSelection)
+            : undefined;
         const mcpSession = McpProviderSession.readMcpProviderSession(input.threadId);
         const appServerArgs: string[] = options?.requestGateway
           ? [...codexRequestGatewayAppServerArgs(options.requestGateway.endpoint)]
-          : [];
+          : [...codexDaybreakPropagationAppServerArgs()];
         if (mcpSession) {
           appServerArgs.push(
             "-c",
@@ -1846,6 +1851,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ? { model: input.modelSelection.model }
             : {}),
           ...(serviceTier ? { serviceTier } : {}),
+          ...(cyberAccessProgram ? { cyberAccessProgram } : {}),
           ...(researchToolController || coagentToolController || operationsToolController
             ? {
                 dynamicTools: [
@@ -1937,7 +1943,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 getThreadDeveloperInstructions: options.getAgentPersonaDeveloperInstructions,
               }
             : {}),
-          ...(appServerArgs.length > 0
+          ...(mcpSession || options?.requestGateway
             ? {
                 environment: {
                   ...(options?.environment ?? process.env),
@@ -1956,9 +1962,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       }
                     : {}),
                 },
-                appServerArgs,
               }
             : {}),
+          ...(appServerArgs.length > 0 ? { appServerArgs } : {}),
         };
         const sessionScope = yield* Scope.make("sequential");
         let sessionScopeTransferred = false;

@@ -10,7 +10,6 @@ import { describe, expect } from "vite-plus/test";
 
 import {
   CHATGPT_CODEX_BASE_URL,
-  CODEX_REQUEST_GATEWAY_TOKEN_ENV,
   codexRequestGatewayAppServerArgs,
   makeCodexRequestGatewayService,
   parseCodexCredentials,
@@ -43,19 +42,44 @@ async function makeAccountHome(input: {
 }
 
 describe("CodexRequestGateway", () => {
-  it("builds a non-WebSocket OpenAI responses provider for the loopback gateway", () => {
+  it("routes the built-in OpenAI provider through the loopback gateway with Daybreak propagation", () => {
     const args = codexRequestGatewayAppServerArgs("http://127.0.0.1:3773/internal/codex");
-    expect(args).toContain('model_provider="erebus_router"');
-    expect(args).toContain('model_providers.erebus_router.name="OpenAI"');
+    expect(args).toContain('model_provider="openai"');
+    expect(args).toContain('openai_base_url="http://127.0.0.1:3773/internal/codex"');
+    expect(args).toContain("features.daybreak_program_propagation=true");
     expect(args).toContain(
       'model_providers.erebus_router.base_url="http://127.0.0.1:3773/internal/codex"',
     );
     expect(args).toContain(
-      `model_providers.erebus_router.env_key="${CODEX_REQUEST_GATEWAY_TOKEN_ENV}"`,
+      'model_providers.erebus_router.env_key="EREBUS_CODEX_REQUEST_GATEWAY_TOKEN"',
     );
-    expect(args).toContain("model_providers.erebus_router.supports_websockets=false");
-    expect(args).toContain("model_providers.erebus_router.capabilities.cyber_access_programs=true");
   });
+
+  it.effect("accepts a registered account's ChatGPT bearer token", () =>
+    Effect.gen(function* () {
+      const accountId = ProviderInstanceId.make("codex");
+      const accessToken = jwt({ exp: 4_102_444_800 });
+      const homePath = yield* Effect.promise(() =>
+        makeAccountHome({ accessToken, accountId: "workspace-primary" }),
+      );
+      const gateway = makeCodexRequestGatewayService({
+        endpoint: "http://127.0.0.1:3773/internal/codex",
+        authorizationToken: "gateway-token",
+        fetch: async () => new Response("ok", { status: 200 }),
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* gateway.registerAccount({ instanceId: accountId, homePath });
+          expect(yield* gateway.acceptsAuthorization(`Bearer ${accessToken}`)).toBe(true);
+          expect(yield* gateway.acceptsAuthorization("Bearer gateway-token")).toBe(true);
+          expect(yield* gateway.acceptsAuthorization("Bearer not-a-real-token")).toBe(false);
+          expect(yield* gateway.acceptsAuthorization(undefined)).toBe(false);
+        }),
+      );
+      yield* Effect.promise(() => NodeFSP.rm(homePath, { recursive: true, force: true }));
+    }),
+  );
 
   it("reads the account id from the token when the explicit field is absent", () => {
     const parsed = parseCodexCredentials({

@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.0-beta.5 - 2026-12-30
+
+### Fixed
+
+- Editing a message now keeps the thread's model selection and Codex options, including Daybreak, reasoning effort, and service tier, on the forked turn instead of falling back to provider defaults.
+- Automatic Codex goal continuations now keep Daybreak: Erebus runs Codex through the first-party `openai` provider with the request gateway as its base URL, saves the thread's Daybreak choice, and enables Daybreak propagation for automatic and queued turns. Existing threads persisted with the old `erebus_router` provider migrate to the first-party provider by fork when resumed, preserving history, goals, and dynamic tools.
+- The Codex request gateway now accepts the first-party provider's ChatGPT bearer token and answers WebSocket upgrade attempts with HTTP 426 so Codex falls back to HTTP immediately instead of retrying the failed upgrade.
+- Agent instructions now direct Argos knowledge-graph work through the Argos MCP tools instead of shelling out to the `argos` CLI, including discovery of deferred MCP tools in Codex Code Mode.
+
 ## 3.0.0-beta.4 - 2026-12-25
 
 ### Added
