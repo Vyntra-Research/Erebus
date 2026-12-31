@@ -14,6 +14,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import { type ProviderApprovalDecision, type ProviderEvent, ThreadId } from "@t3tools/contracts";
+import { HostProcessPlatform } from "@t3tools/shared/hostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -82,7 +83,14 @@ function buildScript() {
 }
 
 const scriptPath = NodePath.join(import.meta.dirname, "../testFixtures/.collab-script.json");
-const peerPath = NodePath.join(import.meta.dirname, "../testFixtures/codexCollabMockPeer.sh");
+const peerPath = Effect.map(HostProcessPlatform, (platform) =>
+  NodePath.join(
+    import.meta.dirname,
+    platform === "win32"
+      ? "../testFixtures/codexCollabMockPeer.cmd"
+      : "../testFixtures/codexCollabMockPeer.sh",
+  ),
+);
 
 describe("CodexSessionRuntime collab integration", () => {
   it.effect("replays the captured fan-out into synthetic agent events without child leaks", () =>
@@ -95,7 +103,7 @@ describe("CodexSessionRuntime collab integration", () => {
 
       const runtime = yield* makeCodexSessionRuntime({
         threadId: ThreadId.make("thread-collab-integration"),
-        binaryPath: peerPath,
+        binaryPath: yield* peerPath,
         cwd: "/tmp",
         runtimeMode: "full-access",
         environment: { ...process.env, T3_CODEX_COLLAB_SCRIPT: scriptPath },
@@ -237,7 +245,7 @@ describe("CodexSessionRuntime collab integration", () => {
 
       const runtime = yield* makeCodexSessionRuntime({
         threadId: ThreadId.make("thread-collab-stop"),
-        binaryPath: peerPath,
+        binaryPath: yield* peerPath,
         cwd: "/tmp",
         runtimeMode: "full-access",
         environment: { ...process.env, T3_CODEX_COLLAB_SCRIPT: scriptPath },
@@ -315,7 +323,7 @@ describe("CodexSessionRuntime collab integration", () => {
 
       const runtime = yield* makeCodexSessionRuntime({
         threadId: ThreadId.make("thread-codex-queued-stop"),
-        binaryPath: peerPath,
+        binaryPath: yield* peerPath,
         cwd: "/tmp",
         runtimeMode: "full-access",
         environment: { ...process.env, T3_CODEX_COLLAB_SCRIPT: scriptPath },
@@ -412,7 +420,7 @@ describe("CodexSessionRuntime collab integration", () => {
 
         const runtime = yield* makeCodexSessionRuntime({
           threadId: ThreadId.make("thread-codex-mcp-elicitation"),
-          binaryPath: peerPath,
+          binaryPath: yield* peerPath,
           cwd: "/tmp",
           runtimeMode: "auto",
           environment: { ...process.env, T3_CODEX_COLLAB_SCRIPT: scriptPath },
@@ -450,4 +458,137 @@ describe("CodexSessionRuntime collab integration", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
   }
+
+  it.live("saves the parent Daybreak choice on native Codex subagent threads", () =>
+    Effect.gen(function* () {
+      const CHILD_C = "019fcfd6-3a00-7000-8000-000000000003";
+      const childActivityRegistration = wireFixture.notifications.find((entry) => {
+        if (entry.method !== "item/completed" && entry.method !== "item/started") return false;
+        const item = (
+          entry.params as {
+            readonly item?: { readonly type?: string; readonly agentThreadId?: string };
+          }
+        ).item;
+        return item?.type === "subAgentActivity" && item.agentThreadId === CHILD_A;
+      });
+      const rootThreadStarted = wireFixture.notifications.find(
+        (entry) => entry.method === "thread/started",
+      );
+      assert.isDefined(childActivityRegistration);
+      assert.isDefined(rootThreadStarted);
+      if (!childActivityRegistration || !rootThreadStarted) return;
+      const rootStartedThread = (
+        rootThreadStarted.params as { readonly thread: Record<string, unknown> }
+      ).thread;
+      const childThreadStarted = {
+        method: "thread/started",
+        params: {
+          thread: {
+            ...rootStartedThread,
+            id: CHILD_C,
+            sessionId: ROOT,
+            parentThreadId: ROOT,
+            agentNickname: "gamma",
+            source: {
+              subAgent: {
+                thread_spawn: {
+                  parent_thread_id: ROOT,
+                  depth: 1,
+                  agent_path: "/root/gamma",
+                  agent_nickname: "gamma",
+                  agent_role: null,
+                },
+              },
+            },
+          },
+        },
+      };
+      const script = {
+        rootThreadId: ROOT,
+        holdTurnOpen: true,
+        onlyFirstTurnStarts: true,
+        notifications: [childActivityRegistration, childThreadStarted],
+      };
+      // @effect-diagnostics-next-line preferSchemaOverJson:off
+      NodeFS.writeFileSync(scriptPath, JSON.stringify(script), "utf8");
+      const metadataPath = `${scriptPath}.metadata`;
+      NodeFS.rmSync(metadataPath, { force: true });
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          NodeFS.rmSync(scriptPath, { force: true });
+          NodeFS.rmSync(metadataPath, { force: true });
+        }),
+      );
+
+      const runtime = yield* makeCodexSessionRuntime({
+        threadId: ThreadId.make("thread-collab-daybreak"),
+        binaryPath: yield* peerPath,
+        cwd: "/tmp",
+        runtimeMode: "full-access",
+        cyberAccessProgram: "daybreakBlue",
+        environment: { ...process.env, T3_CODEX_COLLAB_SCRIPT: scriptPath },
+      });
+      const childRegistrationsFiber = yield* runtime.events.pipe(
+        Stream.filter((event) => {
+          const agentThreadId = (event.payload as { agentThreadId?: string } | undefined)
+            ?.agentThreadId;
+          return (
+            (event.method === "collabAgent/activity" && agentThreadId === CHILD_A) ||
+            (event.method === "collabAgent/started" && agentThreadId === CHILD_C)
+          );
+        }),
+        Stream.take(2),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+
+      yield* runtime.start();
+      yield* runtime.sendTurn({ input: "spawn a child" });
+      const registrations = yield* Fiber.join(childRegistrationsFiber).pipe(
+        Effect.timeoutOption("15 seconds"),
+      );
+      assert.isTrue(
+        registrations._tag === "Some",
+        "both native subagent registrations should arrive",
+      );
+
+      const readMetadata = () => {
+        if (!NodeFS.existsSync(metadataPath)) return [];
+        return NodeFS.readFileSync(metadataPath, "utf8")
+          .trim()
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map(
+            (line) =>
+              JSON.parse(line) as {
+                readonly threadId?: string;
+                readonly daybreakEnabled?: boolean;
+              },
+          );
+      };
+      const latestMetadata = () => {
+        const latest = new Map<string, boolean | undefined>();
+        for (const entry of readMetadata()) {
+          if (entry.threadId) latest.set(entry.threadId, entry.daybreakEnabled);
+        }
+        return latest;
+      };
+
+      const initial = latestMetadata();
+      assert.equal(initial.get(ROOT), true);
+      assert.equal(initial.get(CHILD_A), true);
+      assert.equal(initial.get(CHILD_C), true);
+
+      yield* runtime.sendTurn({
+        input: "turn Daybreak off",
+        cyberAccessProgram: "standard",
+      });
+      const afterOff = latestMetadata();
+      assert.equal(afterOff.get(ROOT), false);
+      assert.equal(afterOff.get(CHILD_A), false);
+      assert.equal(afterOff.get(CHILD_C), false);
+
+      yield* runtime.close;
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 });

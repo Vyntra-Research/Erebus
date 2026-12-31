@@ -61,6 +61,25 @@ rl.on("line", (line) => {
     write({ id, result: fixture.responses.threadStart });
     return;
   }
+  if (method === "thread/metadata/update") {
+    NodeFS.appendFileSync(
+      `${process.env.T3_CODEX_COLLAB_SCRIPT}.metadata`,
+      `${JSON.stringify({
+        threadId: message.params?.threadId,
+        daybreakEnabled: message.params?.daybreakEnabled,
+      })}\n`,
+    );
+    write({
+      id,
+      result: {
+        thread: {
+          ...fixture.responses.threadStart.thread,
+          id: message.params?.threadId ?? fixture.responses.threadStart.thread.id,
+        },
+      },
+    });
+    return;
+  }
   if (method === "turn/start") {
     const turnId = script.turnIds?.[turnStartCount];
     const turn = turnId
