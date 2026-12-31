@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.0-beta.6 - 2026-12-31
+
+### Fixed
+
+- Native Codex subagents now keep the parent thread's Daybreak choice after the child thread is evicted and reloaded. Erebus saves the choice on each subagent thread as it registers and at spawn, and updates existing children when the parent's Daybreak setting changes, so goal-triggered follow-ups still send the selected access program instead of failing with `cyberPolicy`.
+
 ## 3.0.0-beta.5 - 2026-12-30
 
 ### Fixed

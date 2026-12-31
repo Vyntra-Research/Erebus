@@ -1455,7 +1455,63 @@ export const makeCodexSessionRuntime = (
     const historyRebaseGateRef = yield* Ref.make<Deferred.Deferred<void> | null>(null);
     const lastCompactionSignalRef = yield* Ref.make<string | null>(null);
     const syncedDaybreakEnabledRef = yield* Ref.make<boolean | undefined>(undefined);
+    const syncedChildDaybreakEnabledRef = yield* Ref.make(new Map<string, boolean>());
     const offerEvent = (event: ProviderEvent) => Queue.offer(events, event).pipe(Effect.asVoid);
+
+    const syncChildThreadDaybreakPreference = (childThreadId: string, enabled: boolean) =>
+      Ref.get(syncedChildDaybreakEnabledRef).pipe(
+        Effect.flatMap((current) =>
+          current.get(childThreadId) === enabled
+            ? Effect.void
+            : syncCodexThreadDaybreakPreference({
+                client,
+                threadId: childThreadId,
+                daybreakEnabled: enabled,
+              }).pipe(
+                Effect.tap(() =>
+                  Ref.update(syncedChildDaybreakEnabledRef, (synced) => {
+                    const next = new Map(synced);
+                    next.set(childThreadId, enabled);
+                    return next;
+                  }),
+                ),
+                Effect.timeoutOption("2 seconds"),
+                Effect.catch((cause) =>
+                  Effect.logDebug(
+                    "Failed to save the parent Daybreak choice for a native Codex subagent.",
+                    {
+                      threadId: childThreadId,
+                      daybreakEnabled: enabled,
+                      cause,
+                    },
+                  ),
+                ),
+                Effect.asVoid,
+              ),
+        ),
+      );
+
+    const syncRegisteredChildDaybreakPreference = (childThreadId: string) =>
+      Ref.get(syncedDaybreakEnabledRef).pipe(
+        Effect.flatMap((enabled) =>
+          enabled === undefined
+            ? Effect.void
+            : syncChildThreadDaybreakPreference(childThreadId, enabled),
+        ),
+      );
+
+    const syncKnownChildDaybreakPreferences = (enabled: boolean) =>
+      Ref.get(collabChildAgentsRef).pipe(
+        Effect.flatMap((children) =>
+          Effect.forEach(
+            Array.from(children.keys()),
+            (childThreadId) => syncChildThreadDaybreakPreference(childThreadId, enabled),
+            { concurrency: 4, discard: true },
+          ),
+        ),
+        Effect.timeoutOption("3 seconds"),
+        Effect.asVoid,
+      );
 
     const syncThreadDaybreakPreference = (providerThreadId: string, enabled: boolean) =>
       Ref.get(syncedDaybreakEnabledRef).pipe(
@@ -1466,7 +1522,13 @@ export const makeCodexSessionRuntime = (
                 client,
                 threadId: providerThreadId,
                 daybreakEnabled: enabled,
-              }).pipe(Effect.tap(() => Ref.set(syncedDaybreakEnabledRef, enabled))),
+              }).pipe(
+                Effect.tap(() => Ref.set(syncedDaybreakEnabledRef, enabled)),
+                // Native subagents inherit the parent's saved Daybreak choice. Persist
+                // it on each child thread so eviction and reload keep resolving it
+                // after the in-memory spawn intent is gone.
+                Effect.tap(() => syncKnownChildDaybreakPreferences(enabled)),
+              ),
         ),
       );
 
@@ -1590,6 +1652,7 @@ export const makeCodexSessionRuntime = (
             next.set(thread.id, state);
             return next;
           });
+          yield* syncRegisteredChildDaybreakPreference(thread.id);
           yield* emitEvent({
             kind: "notification",
             threadId: options.threadId,
@@ -1652,6 +1715,7 @@ export const makeCodexSessionRuntime = (
             });
             return next;
           });
+          yield* syncRegisteredChildDaybreakPreference(item.agentThreadId);
           const registeredChild = (yield* Ref.get(collabChildAgentsRef)).get(item.agentThreadId);
           yield* emitEvent({
             kind: "notification",
@@ -1690,6 +1754,9 @@ export const makeCodexSessionRuntime = (
           ...(child.role ? { role: child.role } : {}),
           ...(child.agentPath ? { agentPath: child.agentPath } : {}),
         };
+        // Retry a child sync that failed before its rollout existed, without
+        // repeating an RPC once the choice is saved.
+        yield* syncRegisteredChildDaybreakPreference(child.agentThreadId);
         switch (notification.method) {
           case "turn/started": {
             const childTurnId =
